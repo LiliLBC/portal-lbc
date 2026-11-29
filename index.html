@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-11-27.1">
+<meta name="versao" content="Portal LBC · piloto · v2026-11-29.1">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -4046,7 +4046,9 @@ function fechoRender(msg){
   if(msg||!FECHO||!FECHO.k){top.innerHTML=`<div class="fx-card">${dpzEsc(msg||'A carregar…')}</div>`;
     ['fx-b1','fx-b3'].forEach(i=>document.getElementById(i).innerHTML='');document.getElementById('fx-b2').style.display='none';return;}
   document.getElementById('fx-b2').style.display='';
-  const c=FECHO.cont,e=fechoEsc(),eu=(typeof prontaSouEu==='function'&&prontaSouEu());
+  /* (29/11/2026) No Fecho, a Isa pode tudo o que a Liliana pode (estado dos documentos, marcar
+     depositados, enviar para pagamento, apagar dados). A Andreia continua só a carregar PDF. */
+  const c=FECHO.cont,e=fechoEsc(),eu=fechoPodeTudo();
   FECHO.abertos=FECHO.abertos||{1:true,2:true,3:true};
   const st=dpzEstado(c,FECHO.nome);
   top.innerHTML=`<div style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap">
@@ -4155,6 +4157,7 @@ function fechoFechar(){if(FECHO&&(FECHO.sujo||FECHO.regSujo)&&!confirm('Há alte
   window.close();setTimeout(()=>{document.getElementById('fecho')?.remove();FECHO=null;},150);}
 
 /* ── 1 · Depósito ── */
+function fechoPodeTudo(){try{return(typeof prontaSouEu==='function'&&prontaSouEu())||meuNomeLBC()==='Isa Guerra';}catch(_){return false;}}
 function fechoBlocoDeposito(e,eu){
   const ESTS={marcado:'⚪ marcado',digit:'🔵 digitalizado',dep:'✅ depositado',reg:'📎 junto ao registo'};
   let i=0;
