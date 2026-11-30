@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-11-30.13">
+<meta name="versao" content="Portal LBC · piloto · v2026-11-30.15">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -4716,6 +4716,7 @@ function fxDoRegisto(e,it){
   FX_ESP.forEach(([c,p])=>{const v=it[F[c]];if(v==null||String(v).trim()==='')return;muda(p,String(v).trim());});
   const mc=Number(it[F.montCredito])||0;if(mc&&fxNumPt(fxCam(e,'ato.mutuo'))!==mc)muda('ato.mutuo',mc.toFixed(2).replace('.',','));
   const ent=String(it[F.entidade]||'').trim();if(ent)muda('proc.entidade',ent==='CGD'?'CGD':'Particular');
+  if(F.pago){const pg=String(it[F.pago]||'').trim();if(pg&&e.pago!==pg){e.pago=pg;mud=true;}}
   /* contactos (27/11/2026): só se o Fecho ainda não tiver nenhum — nunca apaga o que se escreveu no Fecho */
   if(!fxTemContactos(e)&&it[F.contactos]){try{const c=typeof it[F.contactos]==='string'?JSON.parse(it[F.contactos]):it[F.contactos];
     if(c&&((c.telefones||[]).length||(c.emails||[]).length)){e.contactos={telefones:(c.telefones||[]).slice(0,4),emails:(c.emails||[]).slice(0,4)};mud=true;}}catch(_){}}
@@ -4724,8 +4725,16 @@ function fxDoRegisto(e,it){
   return mud;
 }
 /* Escritura do Fecho → campos a mudar na linha do Registo (só o que está preenchido e é diferente). */
+/* Prédio para a linha do Registo: o do bloco 1; se não houver, o dos registos (bloco 3) ou o de outra escritura da pasta. */
+function fxPredioPara(e){
+  if((e.predios||[]).some(p=>p.ficha))return null;
+  try{const d=fxrLigadas&&FECHO&&FECHO.cont?fxrDono(e):e;const r=((d.regs||[])[0]||{}).predios||[];const p=r.find(x=>x.numero);
+    if(p)return{ficha:p.numero,fracao:p.letra||'',freguesia:p.freguesia||'',concelho:p.concelho||''};}catch(_){}
+  try{const c=FECHO.cont;for(const k of c.ordem){const x=c.esc[k];const p=(x.predios||[]).find(q=>q.ficha);if(p)return p;}}catch(_){}
+  return null;
+}
 function fxParaRegisto(e,it){
-  const b={},reg=dpzRegDe(e);
+  const b={};const pAlt=fxPredioPara(e);const reg=dpzRegDe(pAlt?{...e,predios:[pAlt]}:e);
   ['numProcesso','produto','codDeposito','codCRP','freguesia','concelho','predio','finalidade'].forEach(c=>{
     const v=String(reg[c]||'').trim();if(v&&String(it[F[c]]??'').trim()!==v)b[F[c]]=v;});
   const m=fxNumPt((e.ato||{}).mutuo);if(m&&Number(it[F.montCredito]||0)!==m)b[F.montCredito]=m;
@@ -4740,6 +4749,12 @@ function fxParaRegisto(e,it){
   if(!String(it[F.nome]||'').trim()){const n=(e.sujeito||{}).nome||dpzCliente(FECHO&&FECHO.nome);if(n)b[F.nome]=n;}
   if(e.depositadoEm){const est=String(it[F.estado]||'').trim();if(!est||est==='Em curso')b[F.estado]='Depositado';}
   if(FECHO&&FECHO.webUrl&&!String(it[F.ligacaoPasta]||'').trim())b[F.ligacaoPasta]=FECHO.webUrl;
+  /* (30/11/2026) estado do pagamento e matrizes (vindas do gerador / bloco 1) */
+  const novo=!Object.keys(it).length;   /* linha a criar */
+  if(F.pago&&(novo||(F.pago in it))){const pg=e.pago||(!String(it[F.pago]||'').trim()?'Não pago':'');if(pg&&String(it[F.pago]||'')!==pg)b[F.pago]=pg;}
+  const matsDe=x=>(x.matrizes&&x.matrizes.length?x.matrizes:(x.matriz?[x.matriz]:[])).filter(m=>m&&m.artigo);
+  let mats=matsDe(e);if(!mats.length&&FECHO&&FECHO.cont){for(const k of FECHO.cont.ordem){const o=matsDe(FECHO.cont.esc[k]);if(o.length){mats=o;break;}}}
+  if(F.matArtigo&&mats.length&&(novo||(F.matArtigo in it))&&!String(it[F.matArtigo]||'').trim()){b[F.matArtigo]=matSerializar(mats);if(F.matFreg)b[F.matFreg]=mats[0].freg||null;}
   return b;
 }
 async function fxPatchRegisto(id,b){
@@ -4786,6 +4801,7 @@ async function fxCriarNoRegisto(e){
 }
 async function fxEspelharParaRegisto(){
   const c=FECHO.cont;
+  try{if(typeof resolverColunaFinalidade==='function')await resolverColunaFinalidade();}catch(_){}
   if(FECHO_REG_AUTO&&listaId){let n=0;
     for(const k of c.ordem){const e=c.esc[k];if(e.registoId)continue;
       try{const r=await fxCriarNoRegisto(e);n++;}catch(err){showToast(`Não consegui pôr «${e.label||'escritura'}» no Registo de escrituras: ${err.message}`,'error');}}
@@ -4849,7 +4865,10 @@ function fechoBlocoRegistoLigacao(e){
     ${i?`<div style="color:#1F5E3A;font-size:12.5px;font-weight:600;margin-bottom:.35rem">✓ No Registo de escrituras${num?' · n.º de arquivo '+dpzEsc(num):''}</div>
       <div class="fx-g2" style="display:grid;grid-template-columns:1fr 1fr;gap:.15rem .9rem">
         ${lin('Cliente',val('nome'))}${lin('Data',dt(val('data')))}${lin('Produto',val('produto'))}${lin('Entidade',val('entidade'))}
-        ${lin('N.º processo',val('numProcesso'))}${lin('Código de depósito',val('codDeposito'))}${lin('Prédio',val('predio'))}${lin('Concelho',val('concelho'))}</div>`
+        ${lin('N.º processo',val('numProcesso'))}${lin('Código de depósito',val('codDeposito'))}${lin('Prédio',val('predio'))}${lin('Concelho',val('concelho'))}</div>
+      <div style="display:flex;gap:.4rem;align-items:center;margin-top:.35rem;font-size:12px"><span style="color:var(--text-muted)">Estado do pagamento:</span>
+        <select class="form-select" style="padding:2px 6px;font-size:12px;width:auto" onchange="fechoEsc().pago=this.value;FECHO.sujo=true">${['','Pago','Não pago'].map(o=>`<option value="${o}"${(e.pago||val('pago'))===o?' selected':''}>${o?(o==='Pago'?'✓ Pago':'✗ Não pago'):'—'}</option>`).join('')}</select>
+        <span style="color:var(--text-faint);font-size:11px">passa para o Registo ao Gravar</span></div>`
       :e.registoId?`<div style="font-size:12.5px;color:#92400E">Ligada à linha ${dpzEsc(e.registoId)} do Registo de escrituras, que não encontrei — pode ter sido apagada.</div>`
       :`<div style="font-size:12.5px;color:#92400E">Esta escritura ainda não está no Registo de escrituras — é criada aqui, ao <b>Gravar</b>, com os dados deste Fecho.</div>`}
     <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.55rem;align-items:center">
