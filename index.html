@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-11-30.2">
+<meta name="versao" content="Portal LBC · piloto · v2026-11-30.3">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -4619,12 +4619,20 @@ function fxParaRegisto(e,it){
   const ent=(e.proc||{}).entidade,re=String(it[F.entidade]||'');
   if(ent==='CGD'&&re!=='CGD')b[F.entidade]='CGD';
   if(ent==='Particular'&&(!re||re==='CGD'))b[F.entidade]='PARTICULARES';
+  /* (30/11/2026) o Registo passa a encher-se a partir do Fecho */
+  if(F.contactos&&fxTemContactos(e)){const c={telefones:(e.contactos.telefones||[]).filter(x=>String(x.valor||'').trim()),emails:(e.contactos.emails||[]).filter(x=>String(x.valor||'').trim())};
+    const j=JSON.stringify(c);let atual='';try{atual=JSON.stringify(typeof it[F.contactos]==='string'?JSON.parse(it[F.contactos]):it[F.contactos]||'');}catch(_){atual=String(it[F.contactos]||'');}
+    if(j!==atual)b[F.contactos]=j;}
+  const dia=e.dia||dpzDiaPasta(FECHO&&FECHO.nome);if(dia&&!String(it[F.data]||'').trim())b[F.data]=dia+'T12:00:00Z';
+  if(!String(it[F.nome]||'').trim()){const n=(e.sujeito||{}).nome||dpzCliente(FECHO&&FECHO.nome);if(n)b[F.nome]=n;}
+  if(e.depositadoEm){const est=String(it[F.estado]||'').trim();if(!est||est==='Em curso')b[F.estado]='Depositado';}
+  if(FECHO&&FECHO.webUrl&&!String(it[F.ligacaoPasta]||'').trim())b[F.ligacaoPasta]=FECHO.webUrl;
   return b;
 }
 async function fxPatchRegisto(id,b){
   const u=`${GRAPH_BASE}/sites/${siteIdDados}/lists/${listaId}/items/${id}/fields`;
   try{await graphPatch(u,b);}
-  catch(err){const b2={...b};delete b2[F.produto];delete b2[F.finalidade];delete b2[F.entidade];if(!Object.keys(b2).length)throw err;await graphPatch(u,b2);b=b2;}
+  catch(err){const b2={...b};delete b2[F.produto];delete b2[F.finalidade];delete b2[F.entidade];if(F.contactos)delete b2[F.contactos];if(!Object.keys(b2).length)throw err;await graphPatch(u,b2);b=b2;}
   const it=(todosRegistosReg||[]).find(i=>String(i.id)===String(id));if(it)Object.assign(it,b);
 }
 async function fxRegistosCarregados(){try{if(!registosCarregados||!todosRegistosReg.length){registosCarregados=false;await carregarRegistos();}}catch(_){}}
@@ -4645,8 +4653,31 @@ async function fxLigarEPuxar(cont,nome,webUrl){
   return mud;
 }
 /* Gravar no Fecho → Registo. */
+/* (30/11/2026) Registo automático: ao gravar o Fecho, uma escritura que ainda não está no Registo
+   de escrituras ganha logo a sua linha, cheia com o que está no Fecho (cliente, data, produto,
+   entidade, n.º de processo, códigos, prédio, contactos, ligação à pasta, Depositado). Assim não é
+   preciso ir lá registar depois do depósito. O Portal Registos não muda: o pedido continua a ser
+   criado como antes, agora já com a ligação à linha do Registo. */
+const FECHO_REG_AUTO=true;
+async function fxCriarNoRegisto(e){
+  await fxRegistosCarregados();
+  const c=FECHO.cont,usados=new Set(c.ordem.map(x=>String(c.esc[x].registoId||'')).filter(Boolean));
+  /* se já houver uma linha desta pasta sem escritura ligada (e esta pasta só tem uma escritura), liga-a em vez de criar outra */
+  if(c.ordem.length===1&&FECHO.webUrl){const j=(todosRegistosReg||[]).find(i=>fxUrlIgual(i[F.ligacaoPasta],FECHO.webUrl)&&!usados.has(String(i.id)));if(j){e.registoId=String(j.id);return 'ligado';}}
+  const b=fxParaRegisto(e,{});b[F.titulo]=FECHO.nome;
+  let novo;
+  try{novo=await graphPost(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${listaId}/items`,{fields:b});}
+  catch(err){const b2={...b};[F.produto,F.finalidade,F.entidade,F.contactos].forEach(x=>{if(x)delete b2[x];});novo=await graphPost(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${listaId}/items`,{fields:b2});}
+  if(!novo||!novo.id)throw new Error('o SharePoint não devolveu a linha criada');
+  e.registoId=String(novo.id);registosCarregados=false;return 'criado';
+}
 async function fxEspelharParaRegisto(){
   const c=FECHO.cont;
+  if(FECHO_REG_AUTO&&listaId){let n=0;
+    for(const k of c.ordem){const e=c.esc[k];if(e.registoId)continue;
+      try{const r=await fxCriarNoRegisto(e);n++;}catch(err){showToast(`Não consegui pôr «${e.label||'escritura'}» no Registo de escrituras: ${err.message}`,'error');}}
+    if(n){await etqDadoGravar('ESCRITURAS',FECHO.pastaId,FECHO.nome,'deposito',c);FECHO.base=JSON.parse(JSON.stringify(c));
+      await fxRegistosCarregados();showToast(n===1?'Escritura posta no Registo de escrituras.':`${n} escrituras postas no Registo de escrituras.`,'success');}}
   for(const k of c.ordem){const e=c.esc[k];if(!e.registoId)continue;
     let it=(todosRegistosReg||[]).find(i=>String(i.id)===String(e.registoId));
     if(!it){try{const r=await graphGet(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${listaId}/items/${e.registoId}?$expand=fields`);it={id:r.id,...r.fields};}catch(_){continue;}}
