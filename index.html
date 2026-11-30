@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-11-29.1">
+<meta name="versao" content="Portal LBC · piloto · v2026-11-30.1">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -4172,7 +4172,8 @@ function fechoBlocoDeposito(e,eu){
       <td style="font-size:11.5px;white-space:nowrap">${x.arquivo?`<span title="Só para ficar digitalizado — não se deposita">🟡 arquivo${x.fileId?' · digitalizado':' · por digitalizar'}</span>`:eu?`<select class="form-select" style="padding:2px 4px;font-size:11.5px" onchange="fechoEsc().docs[${k}].estado=this.value;FECHO.sujo=true">${Object.entries(ESTS).map(([v,t])=>`<option value="${v}"${st===v?' selected':''}>${t}</option>`).join('')}</select>`:ESTS[st]}</td>
       <td style="white-space:nowrap">${x.fileId?`<a class="btn btn-sm fx-c" href="${dpzEsc(x.webUrl||'#')}" target="_blank" title="${dpzEsc(x.ficheiro||'')}">📄</a>`:''}
         <label class="btn btn-sm fx-c" style="cursor:pointer" title="${x.fileId?'Puxar outra vez — substitui o ficheiro anterior':'Puxar o ficheiro'}">${x.fileId?'🔄 Substituir':'⬆ Puxar'}<input type="file" accept="application/pdf,image/*" style="display:none" onchange="dpzPuxar(${k},this.files[0]);this.value=''"></label>
-        ${x.fixo?'':`<button class="btn btn-sm fx-c" style="color:var(--red)" onclick="dpzRemover(${k})">×</button>`}</td></tr>`;}).join('');
+        ${x.fileId?`<button class="btn btn-sm fx-c" style="color:var(--red)" title="Apagar só o ficheiro — a linha do documento fica" onclick="dpzTirarFicheiro(${k})">🗑</button>`:''}
+        ${x.fixo?'':`<button class="btn btn-sm fx-c" style="color:var(--red)" title="Tirar esta linha da lista" onclick="dpzRemover(${k})">×</button>`}</td></tr>`;}).join('');
   const pred=(e.predios||[]).map((p,k)=>`<div style="border:1px solid var(--border);border-radius:8px;padding:.4rem .55rem;margin:.3rem 0">
       <div style="font-size:11px;color:var(--text-muted);margin-bottom:2px">Prédio ${k+1} · sempre os dados da CRP (nunca da matriz)</div>
       ${dpzCampo('Distrito','predios.'+k+'.distrito')}${dpzCampo('Concelho','predios.'+k+'.concelho')}${dpzCampo('Freguesia','predios.'+k+'.freguesia')}
@@ -4229,6 +4230,21 @@ async function dpzEntidade(){
 }
 function dpzNovo(){const i=document.getElementById('dpz-novo');const t=(i?.value||'').trim();if(!t)return;
   fechoEsc().docs.push({id:'d'+Date.now(),desc:t,data:'',estado:'marcado',obrig:true});FECHO.sujo=true;fechoRender();}
+/* (30/11/2026) Apagar só o ficheiro de um documento (também o do contrato principal, que não se
+   pode tirar da lista). A linha fica, volta a «marcado» e pode puxar-se outro. O ficheiro vai
+   para a reciclagem do SharePoint, de onde se pode recuperar. */
+async function dpzTirarFicheiro(k){
+  const e=fechoEsc(),x=e&&e.docs[k];if(!x||!x.fileId)return;
+  if((x.estado==='dep'||x.estado==='reg')&&!fechoPodeTudo()){showToast('Este documento já está depositado — só a Liliana ou a Isa podem apagar o ficheiro.','error');return;}
+  if(!confirm(`Apagar o ficheiro «${x.ficheiro||x.desc}»?\n\nA linha do documento fica na lista, pronta para puxar outro ficheiro. O ficheiro vai para a reciclagem do SharePoint.${x.estado==='dep'||x.estado==='reg'?'\n\nAtenção: este documento estava marcado como depositado.':''}`))return;
+  try{
+    await renovarToken();
+    const r=await fetch(`${GRAPH_BASE}/drives/${bibliotecaId}/items/${x.fileId}`,{method:'DELETE',headers:{'Authorization':'Bearer '+graphToken}});
+    if(!r.ok&&r.status!==404)throw new Error('Erro '+r.status);
+    ['fileId','webUrl','ficheiro'].forEach(c=>{delete x[c];});x.estado='marcado';
+    FECHO.sujo=true;await dpzGravar(true);fechoRender();showToast('Ficheiro apagado — a linha do documento ficou.','success');
+  }catch(err){showToast('Não consegui apagar o ficheiro: '+err.message,'error');}
+}
 function dpzRemover(k){const x=fechoEsc().docs[k];if(x.fileId&&!confirm('Este documento já tem ficheiro na pasta DPA. Retirar só da lista (o ficheiro fica)?'))return;
   fechoEsc().docs.splice(k,1);FECHO.sujo=true;fechoRender();}
 /* Data de emissão: nos PDF com texto, procura a primeira data. Nas digitalizações escreve-se. */
