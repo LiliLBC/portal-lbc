@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-11-30.9">
+<meta name="versao" content="Portal LBC · piloto · v2026-11-30.10">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -5066,6 +5066,9 @@ function fxrCodigosHTML(e,r,ri,sub){
     ${sub?'':`<div style="display:flex;gap:.3rem;flex-wrap:wrap;align-items:center"><button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="fxrAdd(${ri},'docs',{id:fxrId(),codigo:'',descricao:''})">+ outro código</button>
       ${sug.map(x=>`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px;border-style:dashed" title="Juntar este código" onclick='fxrAdd(${ri},"docs",${JSON.stringify({id:'',codigo:x.codigo,descricao:x.descricao}).replace(/'/g,"&#39;")})'>+ ${E(x.codigo)} · ${E(x.descricao)}</button>`).join('')}</div>`}`;
 }
+/* NIF de pessoa coletiva (5, 7 ou 9 — a mesma regra do mapa de registo): sem estado civil nem regime. */
+function fxrNifMudou(ri,S,v){const e=fxrDono(fechoEsc());const nif=String(v||'').replace(/\D/g,'');fxPor(e.regs[ri],S+'.nif',nif);
+  if(/^[579]/.test(nif)){['estado','regime','nifConjuge'].forEach(c=>fxPor(e.regs[ri],S+'.'+c,''));}FECHO.sujo=true;fechoRender();}
 function fxrRepreencher(ri){const e=fxrDono(fechoEsc()),r=e.regs[ri];
   if(((r.atos||[]).length||(r.predios||[]).length)&&!confirm('Voltar a preencher este registo com os dados do gerador e do bloco 1? O que escreveu nele perde-se.'))return;
   const n=fxrNovoReg(e,ri);r.atos=n.atos;r.predios=n.predios;FECHO.sujo=true;fechoRender();
@@ -5092,10 +5095,10 @@ function fxrBloco(e0){
         ${inp(p.numero,`${ro} oninput="${P}'predios.${pi}.numero',this.value)"`,'','N.º ficha')}${inp(p.letra,`${ro} oninput="${P}'predios.${pi}.letra',this.value.toUpperCase());${P}'predios.${pi}.fracao',!!this.value)"`,'','Fração')}
         ${sub?'':`<button class="btn btn-sm" style="padding:1px 5px;color:var(--red)" onclick="fxrDel(${ri},'predios',${pi})">×</button>`}</div>`).join('');
     const atos=(r.atos||[]).map((a,ai)=>{const A=`atos.${ai}`,canc=/cancel/i.test(a.facto);
-      const suj=(a.sujeitos||[]).map((s,si)=>{const S=`${A}.sujeitos.${si}`,cas=/^casad/i.test(s.estado||'');
+      const suj=(a.sujeitos||[]).map((s,si)=>{const S=`${A}.sujeitos.${si}`,col=/^[579]/.test(String(s.nif||'').trim()),cas=!col&&/^casad/i.test(s.estado||'');
         return`<div style="display:grid;grid-template-columns:86px 104px 128px 1fr 104px 24px;gap:.3rem;margin-bottom:.22rem;align-items:center">
-          ${sel(s.tipo,['Ativo','Passivo'],`${ro} onchange="${P}'${S}.tipo',this.value)"`)}${inp(s.nif,`${ro} oninput="${P}'${S}.nif',this.value.replace(/\\D/g,''))"`,'','NIF')}
-          ${sel(s.estado,FXR_EST,`${ro} onchange="${P}'${S}.estado',this.value,true)"`)}
+          ${sel(s.tipo,['Ativo','Passivo'],`${ro} onchange="${P}'${S}.tipo',this.value)"`)}${inp(s.nif,`${ro} oninput="${P}'${S}.nif',this.value.replace(/\\D/g,''))" onchange="fxrNifMudou(${ri},'${S}',this.value)"`,'','NIF')}
+          ${col?'<span style="font-size:11px;color:var(--text-muted)" title="NIF começado por 5, 7 ou 9 — pessoa coletiva, sem estado civil (como no mapa de registo)">pessoa coletiva</span>':sel(s.estado,FXR_EST,`${ro} onchange="${P}'${S}.estado',this.value,true)"`)}
           ${cas?sel(s.regime,FXR_REG,`${ro} onchange="${P}'${S}.regime',this.value)"`):'<span></span>'}
           ${cas?inp(s.nifConjuge,`${ro} oninput="${P}'${S}.nifConjuge',this.value.replace(/\\D/g,''))"`,'','NIF cônjuge'):'<span></span>'}
           ${sub?'':`<button class="btn btn-sm" style="padding:1px 5px;color:var(--red)" onclick="fxrDel(${ri},'${A}.sujeitos',${si})">×</button>`}</div>`;}).join('');
