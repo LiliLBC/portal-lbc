@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-11-30.9">
+<meta name="versao" content="Portal LBC · piloto · v2026-11-30.15">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -4716,6 +4716,7 @@ function fxDoRegisto(e,it){
   FX_ESP.forEach(([c,p])=>{const v=it[F[c]];if(v==null||String(v).trim()==='')return;muda(p,String(v).trim());});
   const mc=Number(it[F.montCredito])||0;if(mc&&fxNumPt(fxCam(e,'ato.mutuo'))!==mc)muda('ato.mutuo',mc.toFixed(2).replace('.',','));
   const ent=String(it[F.entidade]||'').trim();if(ent)muda('proc.entidade',ent==='CGD'?'CGD':'Particular');
+  if(F.pago){const pg=String(it[F.pago]||'').trim();if(pg&&e.pago!==pg){e.pago=pg;mud=true;}}
   /* contactos (27/11/2026): só se o Fecho ainda não tiver nenhum — nunca apaga o que se escreveu no Fecho */
   if(!fxTemContactos(e)&&it[F.contactos]){try{const c=typeof it[F.contactos]==='string'?JSON.parse(it[F.contactos]):it[F.contactos];
     if(c&&((c.telefones||[]).length||(c.emails||[]).length)){e.contactos={telefones:(c.telefones||[]).slice(0,4),emails:(c.emails||[]).slice(0,4)};mud=true;}}catch(_){}}
@@ -4724,8 +4725,16 @@ function fxDoRegisto(e,it){
   return mud;
 }
 /* Escritura do Fecho → campos a mudar na linha do Registo (só o que está preenchido e é diferente). */
+/* Prédio para a linha do Registo: o do bloco 1; se não houver, o dos registos (bloco 3) ou o de outra escritura da pasta. */
+function fxPredioPara(e){
+  if((e.predios||[]).some(p=>p.ficha))return null;
+  try{const d=fxrLigadas&&FECHO&&FECHO.cont?fxrDono(e):e;const r=((d.regs||[])[0]||{}).predios||[];const p=r.find(x=>x.numero);
+    if(p)return{ficha:p.numero,fracao:p.letra||'',freguesia:p.freguesia||'',concelho:p.concelho||''};}catch(_){}
+  try{const c=FECHO.cont;for(const k of c.ordem){const x=c.esc[k];const p=(x.predios||[]).find(q=>q.ficha);if(p)return p;}}catch(_){}
+  return null;
+}
 function fxParaRegisto(e,it){
-  const b={},reg=dpzRegDe(e);
+  const b={};const pAlt=fxPredioPara(e);const reg=dpzRegDe(pAlt?{...e,predios:[pAlt]}:e);
   ['numProcesso','produto','codDeposito','codCRP','freguesia','concelho','predio','finalidade'].forEach(c=>{
     const v=String(reg[c]||'').trim();if(v&&String(it[F[c]]??'').trim()!==v)b[F[c]]=v;});
   const m=fxNumPt((e.ato||{}).mutuo);if(m&&Number(it[F.montCredito]||0)!==m)b[F.montCredito]=m;
@@ -4740,6 +4749,12 @@ function fxParaRegisto(e,it){
   if(!String(it[F.nome]||'').trim()){const n=(e.sujeito||{}).nome||dpzCliente(FECHO&&FECHO.nome);if(n)b[F.nome]=n;}
   if(e.depositadoEm){const est=String(it[F.estado]||'').trim();if(!est||est==='Em curso')b[F.estado]='Depositado';}
   if(FECHO&&FECHO.webUrl&&!String(it[F.ligacaoPasta]||'').trim())b[F.ligacaoPasta]=FECHO.webUrl;
+  /* (30/11/2026) estado do pagamento e matrizes (vindas do gerador / bloco 1) */
+  const novo=!Object.keys(it).length;   /* linha a criar */
+  if(F.pago&&(novo||(F.pago in it))){const pg=e.pago||(!String(it[F.pago]||'').trim()?'Não pago':'');if(pg&&String(it[F.pago]||'')!==pg)b[F.pago]=pg;}
+  const matsDe=x=>(x.matrizes&&x.matrizes.length?x.matrizes:(x.matriz?[x.matriz]:[])).filter(m=>m&&m.artigo);
+  let mats=matsDe(e);if(!mats.length&&FECHO&&FECHO.cont){for(const k of FECHO.cont.ordem){const o=matsDe(FECHO.cont.esc[k]);if(o.length){mats=o;break;}}}
+  if(F.matArtigo&&mats.length&&(novo||(F.matArtigo in it))&&!String(it[F.matArtigo]||'').trim()){b[F.matArtigo]=matSerializar(mats);if(F.matFreg)b[F.matFreg]=mats[0].freg||null;}
   return b;
 }
 async function fxPatchRegisto(id,b){
@@ -4786,11 +4801,14 @@ async function fxCriarNoRegisto(e){
 }
 async function fxEspelharParaRegisto(){
   const c=FECHO.cont;
+  try{if(typeof resolverColunaFinalidade==='function')await resolverColunaFinalidade();}catch(_){}
   if(FECHO_REG_AUTO&&listaId){let n=0;
     for(const k of c.ordem){const e=c.esc[k];if(e.registoId)continue;
       try{const r=await fxCriarNoRegisto(e);n++;}catch(err){showToast(`Não consegui pôr «${e.label||'escritura'}» no Registo de escrituras: ${err.message}`,'error');}}
     if(n){await etqDadoGravar('ESCRITURAS',FECHO.pastaId,FECHO.nome,'deposito',c);FECHO.base=JSON.parse(JSON.stringify(c));
       await fxRegistosCarregados();showToast(n===1?'Escritura posta no Registo de escrituras.':`${n} escrituras postas no Registo de escrituras.`,'success');}}
+  /* n.º de arquivo das linhas que ainda não o têm (as criadas aqui, e as criadas antes desta versão) */
+  if(window.numOrdemAtribuir)for(const k of c.ordem){const e=c.esc[k];if(e.registoId)await window.numOrdemAtribuir(e.registoId);}
   for(const k of c.ordem){const e=c.esc[k];if(!e.registoId)continue;
     let it=(todosRegistosReg||[]).find(i=>String(i.id)===String(e.registoId));
     if(!it){try{const r=await graphGet(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${listaId}/items/${e.registoId}?$expand=fields`);it={id:r.id,...r.fields};}catch(_){continue;}}
@@ -4847,7 +4865,10 @@ function fechoBlocoRegistoLigacao(e){
     ${i?`<div style="color:#1F5E3A;font-size:12.5px;font-weight:600;margin-bottom:.35rem">✓ No Registo de escrituras${num?' · n.º de arquivo '+dpzEsc(num):''}</div>
       <div class="fx-g2" style="display:grid;grid-template-columns:1fr 1fr;gap:.15rem .9rem">
         ${lin('Cliente',val('nome'))}${lin('Data',dt(val('data')))}${lin('Produto',val('produto'))}${lin('Entidade',val('entidade'))}
-        ${lin('N.º processo',val('numProcesso'))}${lin('Código de depósito',val('codDeposito'))}${lin('Prédio',val('predio'))}${lin('Concelho',val('concelho'))}</div>`
+        ${lin('N.º processo',val('numProcesso'))}${lin('Código de depósito',val('codDeposito'))}${lin('Prédio',val('predio'))}${lin('Concelho',val('concelho'))}</div>
+      <div style="display:flex;gap:.4rem;align-items:center;margin-top:.35rem;font-size:12px"><span style="color:var(--text-muted)">Estado do pagamento:</span>
+        <select class="form-select" style="padding:2px 6px;font-size:12px;width:auto" onchange="fechoEsc().pago=this.value;FECHO.sujo=true">${['','Pago','Não pago'].map(o=>`<option value="${o}"${(e.pago||val('pago'))===o?' selected':''}>${o?(o==='Pago'?'✓ Pago':'✗ Não pago'):'—'}</option>`).join('')}</select>
+        <span style="color:var(--text-faint);font-size:11px">passa para o Registo ao Gravar</span></div>`
       :e.registoId?`<div style="font-size:12.5px;color:#92400E">Ligada à linha ${dpzEsc(e.registoId)} do Registo de escrituras, que não encontrei — pode ter sido apagada.</div>`
       :`<div style="font-size:12.5px;color:#92400E">Esta escritura ainda não está no Registo de escrituras — é criada aqui, ao <b>Gravar</b>, com os dados deste Fecho.</div>`}
     <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.55rem;align-items:center">
@@ -5034,7 +5055,12 @@ async function fxrCarregar(){
     fechoRender();
   }catch(err){console.warn('[Fecho] registos:',err);}
 }
-function fxrSet(ri,p,v,rer){const e=fxrDono(fechoEsc());fxPor(e.regs[ri],p,v);FECHO.sujo=true;if(rer)fechoRender();}
+/* Total do registo: a mesma conta do «+ Registo» do Registo de escrituras (valor dos atos + valor das inscrições a cancelar). */
+function fxrNum(v){if(v===''||v==null)return 0;const t=String(v).replace(/\s|€/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.');const n=parseFloat(t);return isNaN(n)?0:n;}
+function fxrTotal(r){let t=0;(r.atos||[]).forEach(a=>{t+=fxrNum(a.valor);if(/cancel/i.test(a.facto)||a.cancelamentos)(a.cancs||[]).forEach(c=>t+=fxrNum(c.valor));});return t;}
+const fxrEur=n=>n.toLocaleString('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
+function fxrSet(ri,p,v,rer){const e=fxrDono(fechoEsc());fxPor(e.regs[ri],p,v);FECHO.sujo=true;if(rer)fechoRender();
+  else{const el=document.getElementById('fxr-tot-'+ri);if(el)el.textContent=fxrEur(fxrTotal(e.regs[ri]));}}
 function fxrAdd(ri,p,o){const e=fxrDono(fechoEsc());const r=e.regs[ri];const l=p.split('.').reduce((x,k)=>x[k],r);l.push(o);FECHO.sujo=true;fechoRender();}
 function fxrDel(ri,p,i){const e=fxrDono(fechoEsc());const r=e.regs[ri];const l=p.split('.').reduce((x,k)=>x[k],r);l.splice(i,1);FECHO.sujo=true;fechoRender();}
 /* Outro ato = registo de qualquer coisa (sem AP — a AP só existe depois). Cancelamento (outro) =
@@ -5066,6 +5092,9 @@ function fxrCodigosHTML(e,r,ri,sub){
     ${sub?'':`<div style="display:flex;gap:.3rem;flex-wrap:wrap;align-items:center"><button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="fxrAdd(${ri},'docs',{id:fxrId(),codigo:'',descricao:''})">+ outro código</button>
       ${sug.map(x=>`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px;border-style:dashed" title="Juntar este código" onclick='fxrAdd(${ri},"docs",${JSON.stringify({id:'',codigo:x.codigo,descricao:x.descricao}).replace(/'/g,"&#39;")})'>+ ${E(x.codigo)} · ${E(x.descricao)}</button>`).join('')}</div>`}`;
 }
+/* NIF de pessoa coletiva (5, 7 ou 9 — a mesma regra do mapa de registo): sem estado civil nem regime. */
+function fxrNifMudou(ri,S,v){const e=fxrDono(fechoEsc());const nif=String(v||'').replace(/\D/g,'');fxPor(e.regs[ri],S+'.nif',nif);
+  if(/^[579]/.test(nif)){['estado','regime','nifConjuge'].forEach(c=>fxPor(e.regs[ri],S+'.'+c,''));}FECHO.sujo=true;fechoRender();}
 function fxrRepreencher(ri){const e=fxrDono(fechoEsc()),r=e.regs[ri];
   if(((r.atos||[]).length||(r.predios||[]).length)&&!confirm('Voltar a preencher este registo com os dados do gerador e do bloco 1? O que escreveu nele perde-se.'))return;
   const n=fxrNovoReg(e,ri);r.atos=n.atos;r.predios=n.predios;FECHO.sujo=true;fechoRender();
@@ -5092,10 +5121,10 @@ function fxrBloco(e0){
         ${inp(p.numero,`${ro} oninput="${P}'predios.${pi}.numero',this.value)"`,'','N.º ficha')}${inp(p.letra,`${ro} oninput="${P}'predios.${pi}.letra',this.value.toUpperCase());${P}'predios.${pi}.fracao',!!this.value)"`,'','Fração')}
         ${sub?'':`<button class="btn btn-sm" style="padding:1px 5px;color:var(--red)" onclick="fxrDel(${ri},'predios',${pi})">×</button>`}</div>`).join('');
     const atos=(r.atos||[]).map((a,ai)=>{const A=`atos.${ai}`,canc=/cancel/i.test(a.facto);
-      const suj=(a.sujeitos||[]).map((s,si)=>{const S=`${A}.sujeitos.${si}`,cas=/^casad/i.test(s.estado||'');
+      const suj=(a.sujeitos||[]).map((s,si)=>{const S=`${A}.sujeitos.${si}`,col=/^[579]/.test(String(s.nif||'').trim()),cas=!col&&/^casad/i.test(s.estado||'');
         return`<div style="display:grid;grid-template-columns:86px 104px 128px 1fr 104px 24px;gap:.3rem;margin-bottom:.22rem;align-items:center">
-          ${sel(s.tipo,['Ativo','Passivo'],`${ro} onchange="${P}'${S}.tipo',this.value)"`)}${inp(s.nif,`${ro} oninput="${P}'${S}.nif',this.value.replace(/\\D/g,''))"`,'','NIF')}
-          ${sel(s.estado,FXR_EST,`${ro} onchange="${P}'${S}.estado',this.value,true)"`)}
+          ${sel(s.tipo,['Ativo','Passivo'],`${ro} onchange="${P}'${S}.tipo',this.value)"`)}${inp(s.nif,`${ro} oninput="${P}'${S}.nif',this.value.replace(/\\D/g,''))" onchange="fxrNifMudou(${ri},'${S}',this.value)"`,'','NIF')}
+          ${col?'<span style="font-size:11px;color:var(--text-muted)" title="NIF começado por 5, 7 ou 9 — pessoa coletiva, sem estado civil (como no mapa de registo)">pessoa coletiva</span>':sel(s.estado,FXR_EST,`${ro} onchange="${P}'${S}.estado',this.value,true)"`)}
           ${cas?sel(s.regime,FXR_REG,`${ro} onchange="${P}'${S}.regime',this.value)"`):'<span></span>'}
           ${cas?inp(s.nifConjuge,`${ro} oninput="${P}'${S}.nifConjuge',this.value.replace(/\\D/g,''))"`,'','NIF cônjuge'):'<span></span>'}
           ${sub?'':`<button class="btn btn-sm" style="padding:1px 5px;color:var(--red)" onclick="fxrDel(${ri},'${A}.sujeitos',${si})">×</button>`}</div>`;}).join('');
@@ -5126,6 +5155,7 @@ function fxrBloco(e0){
       ${lbl('Prédios')}${pred||'<div style="font-size:11.5px;color:var(--text-faint)">Nenhum.</div>'}
       ${sub?'':`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="fxrAdd(${ri},'predios',{id:fxrId(),concelho:'',freguesia:'',numero:'',fracao:false,letra:''})">+ prédio</button>`}
       ${lbl('Atos a registar')}${atos||'<div style="font-size:11.5px;color:var(--text-faint)">Ainda sem atos.</div>'}
+      <div style="display:flex;justify-content:flex-end;align-items:center;gap:.5rem;margin:.4rem 0 .2rem;font-size:13px"><span style="color:var(--text-muted)">Total do registo</span><b id="fxr-tot-${ri}" style="font-family:'DM Mono',monospace">${fxrEur(fxrTotal(r))}</b></div>
       ${sub?'':`<div style="display:flex;gap:.35rem;flex-wrap:wrap;margin-top:.3rem">${[['Aquisição Definitiva','+ Aquisição'],['Hipoteca Voluntária Definitiva','+ Hipoteca'],['Cancelamento','+ Cancelamento de hipoteca'],['CancelOutro','+ Cancelamento (outro, em branco)'],['Outro','+ Outro registo (em branco)']].map(([f,t])=>`<button class="btn btn-sm" style="font-size:11px" onclick="fxrNovoAto(${ri},'${f}')">${t}</button>`).join('')}</div>`}
     </div>`;}).join('');
   return barraLig+`<datalist id="fxr-factos">${FXR_FACTOS.map(f=>`<option value="${f}">`).join('')}</datalist>
@@ -5157,12 +5187,14 @@ async function fxrSincronizar(){
       if(lig&&ri===0){escs.slice(1).forEach(x=>{const cd=String((x.proc||{}).codDeposito||'').trim();
         if(cd&&cd!==m.codDPA&&!m.docs.some(d=>String(d.codigo||'').trim()===cd))m.docs.push({id:fxrId(),codigo:cd,descricao:'Documento Particular Autenticado'+(x.label?' ('+x.label+')':'')});});}
       const cods=[m.codDPA,...(m.docs||[]).map(x=>x.codigo)].filter(Boolean).join(' · ');
+      /* valor do pedido: como o Registo de escrituras grava (referência MB, se já houver; senão o total) */
+      const tot=fxrTotal(m);m.totalAtos=tot;const valPed=fxrNum(m.mbVal)||tot;
       if(!r.pedidoId){
         const n=await graphPost(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items`,{fields:{Title:r.titulo||`Registo ${ri+1}`,EscrituraId:parseInt(e.registoId)||0,
-          Cliente:m.cliente,Regime:'Normal',EstadoPedido:'Por submeter',CodigosUsar:cods,AtosJSON:JSON.stringify(m)}});
+          Cliente:m.cliente,Regime:'Normal',EstadoPedido:'Por submeter',CodigosUsar:cods,ValorPedido:valPed,AtosJSON:JSON.stringify(m)}});
         if(n&&n.id){r.pedidoId=String(n.id);criados++;}
       }else if(JSON.stringify({a:ant.atos,p:ant.predios,c:ant.codDPA||'',d:ant.docs||[],pr:ant.processo||''})!==JSON.stringify({a:m.atos,p:m.predios,c:m.codDPA||'',d:m.docs,pr:m.processo||''})||(f0.Title||'')!==(r.titulo||'')){
-        await graphPatch(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items/${r.pedidoId}/fields`,{Title:r.titulo||f0.Title,AtosJSON:JSON.stringify(m),CodigosUsar:cods,EscrituraId:parseInt(e.registoId)||0});
+        await graphPatch(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items/${r.pedidoId}/fields`,{Title:r.titulo||f0.Title,AtosJSON:JSON.stringify(m),CodigosUsar:cods,ValorPedido:valPed,EscrituraId:parseInt(e.registoId)||0});
       }
       r.codDPA=r.codDPA||'';
     }}
@@ -18707,6 +18739,7 @@ const HTML=`<div class="mr" id="mr-mapa" hidden>
       <div class="status idle" id="mr-status2">Sem valor do Predial</div>
     </div>
 
+    <div id="mr-assuntoPrev" style="margin-top:12px;padding:8px 10px;border:1px dashed var(--line);border-radius:6px;background:#fff;font-size:12.5px"></div>
     <div style="margin-top:12px">
       <label for="mr-decl">Declarações Complementares</label>
       <textarea id="mr-decl" maxlength="4000"></textarea>
@@ -18926,7 +18959,14 @@ function mountMapaRegisto(ROOT){
   function renderAtos(){ keepFocus(_renderAtos); }
   function renderPredios(){ keepFocus(_renderPredios); }
   function renderSujeitos(){ keepFocus(_renderSujeitos); }
-  function renderAll(){ setTimeout(()=>window.dispatchEvent(new Event('mapa:rendered')),0);
+  /* (30/11/2026) Mostra o assunto e o destinatário do e-mail de pagamento antes de o gerar, para se ver logo um engano. */
+  function previewAssunto(){ const el=$('#mr-assuntoPrev'); if(!el) return; const a=assunto(), dest=($('#mr-emailDest')||{}).value||'';
+    const semProc=!(state.processo||'').trim();
+    el.innerHTML='<div style="font-size:11px;font-weight:600;color:var(--muted);margin-bottom:2px">E-MAIL DE PAGAMENTO — ASSUNTO QUE VAI SAIR</div>'
+      +'<div style="font-weight:600">'+a.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))+'</div>'
+      +'<div style="color:var(--muted);margin-top:2px">Para: '+(dest||'—').replace(/[&<>]/g,'')+'</div>'
+      +(semProc&&state.tipoEsc==='CGD'?'<div style="color:var(--red);margin-top:3px">⚠ Sem n.º de processo — corrija na ficha da escritura antes de pedir o pagamento.</div>':''); }
+  function renderAll(){ setTimeout(()=>window.dispatchEvent(new Event('mapa:rendered')),0); setTimeout(previewAssunto,0);
     $('#mr-dataDoc').value = state.dataDoc;
     $('input[name=mr-legit][value="'+state.legit+'"]').checked = true;
     $('input[name=mr-tipoEsc][value="'+state.tipoEsc+'"]').checked = true; applyTipoEsc();
@@ -18958,6 +18998,8 @@ function mountMapaRegisto(ROOT){
 
   /* ---------- events ---------- */
   const root = ROOT;
+  root.addEventListener('input', () => setTimeout(previewAssunto,0));
+  root.addEventListener('change', () => setTimeout(previewAssunto,0));
   root.addEventListener('input', e => {
     const t = e.target;
     if(t.dataset.path){ setPath(t.dataset.path, t.type==='checkbox' ? t.checked : t.value); return; }
@@ -19419,6 +19461,18 @@ async function atribuirANova(){
   }catch(e){console.warn('Num_Ordem:',e.message);}
 }
 
+/* (30/11/2026) Linhas criadas pelo Fecho (sem passar pela ficha): recebem também o n.º de arquivo.
+   Só se a linha ainda não tiver número — nunca se altera um número já dado. */
+window.numOrdemAtribuir=async function(id){
+  try{id=String(id||'');if(!id)return;
+    const lista=(typeof todosRegistosReg!=='undefined'?todosRegistosReg:[]);
+    let i=lista.find(x=>String(x.id)===id);
+    if(!i||!(COL in i)){registosCarregados=false;await carregarRegistos();i=(todosRegistosReg||[]).find(x=>String(x.id)===id);}
+    if(!i||!(COL in i))return;                  // campo por ler: não arrisca
+    if(numDe(i))return;
+    await gravarNumero(i.id,fmt(maiorNumero()+1));
+  }catch(e){console.warn('Num_Ordem:',e.message);}
+};
 /* ── O CAMPO TEM DE VIR DO SHAREPOINT ──
    A listagem pede um conjunto fixo de campos. Não estando o Num_Ordem nesse
    conjunto, ele nunca chega ao Portal, que julga que ninguém tem número e
