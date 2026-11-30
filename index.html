@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-11-30.1">
+<meta name="versao" content="Portal LBC · piloto · v2026-11-30.2">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -4482,6 +4482,11 @@ function dpzEmail(){
   const e=fechoEsc(),ent=(e.proc||{}).entidade;
   if(!ent){showToast('Escolhe primeiro a entidade (CGD ou Particular).','error');return;}
   const proc=String((e.proc||{}).numProcesso||'').trim();
+  /* (30/11/2026) Sem n.º de processo: na CGD não se envia; se for particular, confirma primeiro. */
+  if(!proc){
+    if(ent==='CGD'){showToast('Na CGD não se envia para pagamento sem o n.º de processo — escreva-o em «Processo».','error');return;}
+    if(!confirm('Esta escritura não tem n.º de processo.\n\nTem a certeza de que o contrato é particular?'))return;
+  }
   const assunto=`Pagamento Depósito Processo # ${proc||'—'} _ ${dpzCliente(FECHO.nome)}`;
   const url='https://outlook.cloud.microsoft/mail/deeplink/compose?to='+encodeURIComponent(DPZ_EMAILS[ent]||'')
     +'&subject='+encodeURIComponent(assunto)+'&body='+encodeURIComponent(`${ent} - Solicito pagamento.`);
