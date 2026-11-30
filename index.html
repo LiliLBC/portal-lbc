@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-11-30.12">
+<meta name="versao" content="Portal LBC · piloto · v2026-11-30.13">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -4791,6 +4791,8 @@ async function fxEspelharParaRegisto(){
       try{const r=await fxCriarNoRegisto(e);n++;}catch(err){showToast(`Não consegui pôr «${e.label||'escritura'}» no Registo de escrituras: ${err.message}`,'error');}}
     if(n){await etqDadoGravar('ESCRITURAS',FECHO.pastaId,FECHO.nome,'deposito',c);FECHO.base=JSON.parse(JSON.stringify(c));
       await fxRegistosCarregados();showToast(n===1?'Escritura posta no Registo de escrituras.':`${n} escrituras postas no Registo de escrituras.`,'success');}}
+  /* n.º de arquivo das linhas que ainda não o têm (as criadas aqui, e as criadas antes desta versão) */
+  if(window.numOrdemAtribuir)for(const k of c.ordem){const e=c.esc[k];if(e.registoId)await window.numOrdemAtribuir(e.registoId);}
   for(const k of c.ordem){const e=c.esc[k];if(!e.registoId)continue;
     let it=(todosRegistosReg||[]).find(i=>String(i.id)===String(e.registoId));
     if(!it){try{const r=await graphGet(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${listaId}/items/${e.registoId}?$expand=fields`);it={id:r.id,...r.fields};}catch(_){continue;}}
@@ -19440,6 +19442,18 @@ async function atribuirANova(){
   }catch(e){console.warn('Num_Ordem:',e.message);}
 }
 
+/* (30/11/2026) Linhas criadas pelo Fecho (sem passar pela ficha): recebem também o n.º de arquivo.
+   Só se a linha ainda não tiver número — nunca se altera um número já dado. */
+window.numOrdemAtribuir=async function(id){
+  try{id=String(id||'');if(!id)return;
+    const lista=(typeof todosRegistosReg!=='undefined'?todosRegistosReg:[]);
+    let i=lista.find(x=>String(x.id)===id);
+    if(!i||!(COL in i)){registosCarregados=false;await carregarRegistos();i=(todosRegistosReg||[]).find(x=>String(x.id)===id);}
+    if(!i||!(COL in i))return;                  // campo por ler: não arrisca
+    if(numDe(i))return;
+    await gravarNumero(i.id,fmt(maiorNumero()+1));
+  }catch(e){console.warn('Num_Ordem:',e.message);}
+};
 /* ── O CAMPO TEM DE VIR DO SHAREPOINT ──
    A listagem pede um conjunto fixo de campos. Não estando o Num_Ordem nesse
    conjunto, ele nunca chega ao Portal, que julga que ninguém tem número e
