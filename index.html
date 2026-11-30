@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-11-30.7">
+<meta name="versao" content="Portal LBC · piloto · v2026-11-30.8">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -4849,11 +4849,12 @@ function fechoBlocoRegistoLigacao(e){
         ${lin('Cliente',val('nome'))}${lin('Data',dt(val('data')))}${lin('Produto',val('produto'))}${lin('Entidade',val('entidade'))}
         ${lin('N.º processo',val('numProcesso'))}${lin('Código de depósito',val('codDeposito'))}${lin('Prédio',val('predio'))}${lin('Concelho',val('concelho'))}</div>`
       :e.registoId?`<div style="font-size:12.5px;color:#92400E">Ligada à linha ${dpzEsc(e.registoId)} do Registo de escrituras, que não encontrei — pode ter sido apagada.</div>`
-      :`<div style="font-size:12.5px;color:#92400E">Esta escritura ainda não está no Registo de escrituras.</div>`}
+      :`<div style="font-size:12.5px;color:#92400E">Esta escritura ainda não está no Registo de escrituras — é criada aqui, ao <b>Gravar</b>, com os dados deste Fecho.</div>`}
     <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.55rem;align-items:center">
-      <button class="btn btn-primary btn-sm" onclick="fechoAbrirNoRegisto()">${i?'Abrir no Registo de escrituras ↗':'Criar no Registo de escrituras ↗'}</button>
+      ${i?`<button class="btn btn-sm" onclick="fechoAbrirNoRegisto()" title="Para o que não está no Fecho (honorários, procurador, observações…)">Abrir no Registo de escrituras ↗</button>
       <button class="btn btn-sm" onclick="fechoReler()" title="Voltar a ler o Registo de escrituras">↺ Atualizar</button>
-      <span style="font-size:11px;color:var(--text-muted)">Abre noutro separador; o Fecho fica aberto. Depois de Guardar lá, volte a este separador.</span></div></div>`;
+      <span style="font-size:11px;color:var(--text-muted)">Só para o que não está no Fecho — abre noutro separador e o Fecho fica aberto.</span>`
+      :`<button class="btn btn-primary btn-sm" onclick="fechoGravarTudo()">Gravar e criar no Registo de escrituras</button>`}</div></div>`;
 }
 function fechoAbrirNoRegisto(){
   const e=fechoEsc();if(!e)return;
