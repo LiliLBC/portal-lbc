@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-11-30.8">
+<meta name="versao" content="Portal LBC · piloto · v2026-11-30.9">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -5026,7 +5026,7 @@ async function fxrCarregar(){
       meus.forEach(p=>{let m={};try{m=JSON.parse(p.AtosJSON||'{}');}catch(_){}
         let r=regs.find(x=>String(x.pedidoId||'')===p.id);
         if(!r){const vazio=regs.find(x=>!x.pedidoId&&!(x.atos||[]).length);if(vazio)r=vazio;else{r={uid:fxrId()};regs.push(r);}r.pedidoId=p.id;}
-        Object.assign(r,{titulo:p.Title||r.titulo||'Registo',codDPA:m.codDPA||'',predios:m.predios||[],atos:m.atos||[],estado:p.EstadoPedido||'',_porLer:false});});
+        Object.assign(r,{titulo:p.Title||r.titulo||'Registo',codDPA:m.codDPA||'',docs:m.docs||[],predios:m.predios||[],atos:m.atos||[],estado:p.EstadoPedido||'',_porLer:false});});
       /* pedidos apagados no Registo de escrituras */
       e.regs=regs.filter(r=>!r.pedidoId||meus.some(p=>p.id===String(r.pedidoId))||r._porLer);
       if(!e.regs.length)e.regs=[fxrNovoReg(e,0)];});
@@ -5044,6 +5044,28 @@ function fxrNovoAto(ri,f){const e=fxrDono(fechoEsc());const a=f==='CancelOutro'?
   if(/hipoteca/i.test(f)){const aq=(e.regs[ri].atos||[]).find(x=>/aquisi/i.test(x.facto));if(aq){const at=aq.sujeitos.filter(s=>s.tipo==='Ativo').map(s=>({...s,id:fxrId(),tipo:'Passivo'}));if(at.length)a.sujeitos=[...at,fxrSuj('Ativo')];}}
   e.regs[ri].atos.push(a);e.regs[ri].atos.sort((x,y)=>(/cancel/i.test(x.facto)?0:/aquisi/i.test(x.facto)?1:/hipot/i.test(x.facto)?3:2)-(/cancel/i.test(y.facto)?0:/aquisi/i.test(y.facto)?1:/hipot/i.test(y.facto)?3:2));
   FECHO.sujo=true;fechoRender();}
+/* (30/11/2026) Vários códigos por registo: o principal (acima) + os outros documentos — o código do
+   outro contrato (ex.: TOIC + MH), distrates/cancelamentos, procurações… Vão para o mapa como «docs»,
+   tal como no «+ Registo» do Registo de escrituras. */
+function fxrSugestoes(e,r){
+  const c=FECHO.cont,ja=new Set([String(r.codDPA||'').trim(),...(r.docs||[]).map(d=>String(d.codigo||'').trim())].filter(Boolean));
+  const out=[];
+  c.ordem.forEach(k=>{const x=c.esc[k],cd=String((x.proc||{}).codDeposito||'').trim();if(cd&&!ja.has(cd))out.push({codigo:cd,descricao:'Documento Particular Autenticado ('+(x.label||'escritura')+')'});
+    fechoCodRelsDe(x).forEach(rel=>{const cr=String(rel.codigo||'').trim();if(cr&&!ja.has(cr)&&!out.some(o=>o.codigo===cr))out.push({codigo:cr,descricao:rel.descricao||'Documento relacionado'});});});
+  return out;
+}
+function fxrCodigosHTML(e,r,ri,sub){
+  const E=dpzEsc,ro=sub?'disabled':'';r.docs=r.docs||[];
+  const linhas=r.docs.map((d,di)=>`<div style="display:grid;grid-template-columns:190px 1fr 24px;gap:.3rem;margin-bottom:.22rem">
+      <input class="form-input" style="padding:3px 6px;font-size:12px" value="${E(d.codigo||'')}" placeholder="Código" ${ro} oninput="fxrSet(${ri},'docs.${di}.codigo',this.value.trim())">
+      <input class="form-input" style="padding:3px 6px;font-size:12px" value="${E(d.descricao||'')}" placeholder="O que é (DPA do TOIC, distrate da hipoteca…)" ${ro} oninput="fxrSet(${ri},'docs.${di}.descricao',this.value)">
+      ${sub?'':`<button class="btn btn-sm" style="padding:1px 5px;color:var(--red)" onclick="fxrDel(${ri},'docs',${di})">×</button>`}</div>`).join('');
+  const sug=sub?[]:fxrSugestoes(e,r);
+  return `<div style="font-size:10.5px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin:.45rem 0 .2rem">Outros códigos deste registo</div>
+    ${linhas||'<div style="font-size:11.5px;color:var(--text-faint)">Só o código principal.</div>'}
+    ${sub?'':`<div style="display:flex;gap:.3rem;flex-wrap:wrap;align-items:center"><button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="fxrAdd(${ri},'docs',{id:fxrId(),codigo:'',descricao:''})">+ outro código</button>
+      ${sug.map(x=>`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px;border-style:dashed" title="Juntar este código" onclick='fxrAdd(${ri},"docs",${JSON.stringify({id:'',codigo:x.codigo,descricao:x.descricao}).replace(/'/g,"&#39;")})'>+ ${E(x.codigo)} · ${E(x.descricao)}</button>`).join('')}</div>`}`;
+}
 function fxrRepreencher(ri){const e=fxrDono(fechoEsc()),r=e.regs[ri];
   if(((r.atos||[]).length||(r.predios||[]).length)&&!confirm('Voltar a preencher este registo com os dados do gerador e do bloco 1? O que escreveu nele perde-se.'))return;
   const n=fxrNovoReg(e,ri);r.atos=n.atos;r.predios=n.predios;FECHO.sujo=true;fechoRender();
@@ -5100,6 +5122,7 @@ function fxrBloco(e0){
           ${inp(r.codDPA,`${ro} oninput="${P}'codDPA',this.value.trim())"`,'170px',codPrinc?'= '+codPrinc:'quando o tiver')}
           ${r.pedidoId||sub?'':`<button class="btn btn-sm" style="padding:1px 6px" title="Voltar a preencher com os dados do gerador e do bloco 1 (apaga o que escreveu neste registo)" onclick="fxrRepreencher(${ri})">↻ Preencher</button>`}
           ${sub?'':`<button class="btn btn-sm" style="padding:1px 6px;color:var(--red)" title="Tirar este registo" onclick="fxrApagarRegisto(${ri})">🗑</button>`}</div></div>
+      ${fxrCodigosHTML(e,r,ri,sub)}
       ${lbl('Prédios')}${pred||'<div style="font-size:11.5px;color:var(--text-faint)">Nenhum.</div>'}
       ${sub?'':`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="fxrAdd(${ri},'predios',{id:fxrId(),concelho:'',freguesia:'',numero:'',fracao:false,letra:''})">+ prédio</button>`}
       ${lbl('Atos a registar')}${atos||'<div style="font-size:11.5px;color:var(--text-faint)">Ainda sem atos.</div>'}
@@ -5128,6 +5151,7 @@ async function fxrSincronizar(){
       const procs=escs.map(x=>String((x.proc||{}).numProcesso||'').trim()).filter(Boolean);
       const m=Object.assign({},ant,{dataDoc:ant.dataDoc||e.dia||dpzDiaPasta(FECHO.nome),tipoEsc:(e.proc||{}).entidade==='CGD'?'CGD':'Particular',ref:FECHO.nome,
         processo:procs.length?procs.join(' e Processo # '):(ant.processo||''),cliente:(e.sujeito||{}).nome||dpzCliente(FECHO.nome),codDPA:cod,predios:r.predios||[],atos:r.atos||[]});
+      if(Array.isArray(r.docs))m.docs=r.docs.filter(d=>String(d.codigo||'').trim()).map(d=>({id:d.id||fxrId(),codigo:String(d.codigo).trim(),descricao:d.descricao||''}));
       if(!m.docs)m.docs=[];
       /* os códigos de depósito das outras escrituras ligadas entram como documentos do pedido */
       if(lig&&ri===0){escs.slice(1).forEach(x=>{const cd=String((x.proc||{}).codDeposito||'').trim();
