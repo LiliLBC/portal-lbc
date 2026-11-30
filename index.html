@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-11-30.5">
+<meta name="versao" content="Portal LBC · piloto · v2026-11-30.8">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -4185,7 +4185,7 @@ function fechoRender(msg){
   }else{
   document.getElementById('fx-b2h').innerHTML=cab(2,'Registo de escritura',chips('+ Registo de escritura','Mais uma escritura nesta pasta (mais uma linha no Registo de escrituras)')+fechoEstadoRegisto(e));
   document.getElementById('fx-reg-host').style.display=FECHO.abertos[2]?'':'none';}
-  if(FECHO_REGISTOS_V2)document.getElementById('fx-b3').innerHTML=`<div class="fx-card">${cab(3,'Registos prediais','<span style="font-weight:400;font-size:11.5px;color:var(--text-muted)">— desta escritura</span>')}${FECHO.abertos[3]?fxrBloco(e):''}</div>`;
+  if(FECHO_REGISTOS_V2)document.getElementById('fx-b3').innerHTML=`<div class="fx-card">${cab(3,'Registos prediais',`<span style="font-weight:400;font-size:11.5px;color:var(--text-muted)">— ${fxrLigadas()?'🔗 das escrituras ligadas':'desta escritura'}</span>`)}${FECHO.abertos[3]?fxrBloco(e):''}</div>`;
   else if(!FECHO_BLOCO3_ATIVO)document.getElementById('fx-b3').innerHTML='';
   else document.getElementById('fx-b3').innerHTML=`<div class="fx-card">${cab(3,'Registos prediais','<span style="font-weight:400;font-size:11.5px;color:var(--text-muted)">— toda a pasta</span><button class="btn btn-sm fx-c" onclick="event.stopPropagation();fechoNovoPedido()">+ Registo</button>')}
     ${FECHO.abertos[3]?fechoBlocoRegistos():''}</div>`;
@@ -4849,11 +4849,12 @@ function fechoBlocoRegistoLigacao(e){
         ${lin('Cliente',val('nome'))}${lin('Data',dt(val('data')))}${lin('Produto',val('produto'))}${lin('Entidade',val('entidade'))}
         ${lin('N.º processo',val('numProcesso'))}${lin('Código de depósito',val('codDeposito'))}${lin('Prédio',val('predio'))}${lin('Concelho',val('concelho'))}</div>`
       :e.registoId?`<div style="font-size:12.5px;color:#92400E">Ligada à linha ${dpzEsc(e.registoId)} do Registo de escrituras, que não encontrei — pode ter sido apagada.</div>`
-      :`<div style="font-size:12.5px;color:#92400E">Esta escritura ainda não está no Registo de escrituras.</div>`}
+      :`<div style="font-size:12.5px;color:#92400E">Esta escritura ainda não está no Registo de escrituras — é criada aqui, ao <b>Gravar</b>, com os dados deste Fecho.</div>`}
     <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.55rem;align-items:center">
-      <button class="btn btn-primary btn-sm" onclick="fechoAbrirNoRegisto()">${i?'Abrir no Registo de escrituras ↗':'Criar no Registo de escrituras ↗'}</button>
+      ${i?`<button class="btn btn-sm" onclick="fechoAbrirNoRegisto()" title="Para o que não está no Fecho (honorários, procurador, observações…)">Abrir no Registo de escrituras ↗</button>
       <button class="btn btn-sm" onclick="fechoReler()" title="Voltar a ler o Registo de escrituras">↺ Atualizar</button>
-      <span style="font-size:11px;color:var(--text-muted)">Abre noutro separador; o Fecho fica aberto. Depois de Guardar lá, volte a este separador.</span></div></div>`;
+      <span style="font-size:11px;color:var(--text-muted)">Só para o que não está no Fecho — abre noutro separador e o Fecho fica aberto.</span>`
+      :`<button class="btn btn-primary btn-sm" onclick="fechoGravarTudo()">Gravar e criar no Registo de escrituras</button>`}</div></div>`;
 }
 function fechoAbrirNoRegisto(){
   const e=fechoEsc();if(!e)return;
@@ -4964,10 +4965,37 @@ const FXR_FACTOS=['Aquisição Definitiva','Hipoteca Voluntária Definitiva','Ca
 const FXR_EST=['Solteiro(a)','Casado(a)','Divorciado(a)','Viúvo(a)','Separado(a) judicialmente'];
 const FXR_REG=['Comunhão de adquiridos','Comunhão geral','Separação de bens'];
 const fxrId=()=>Math.random().toString(36).slice(2,9);
-function fxrPrediosDe(e){return(e.predios||[]).filter(x=>x.ficha).map(x=>({id:fxrId(),concelho:x.concelho||'',freguesia:x.freguesia||'',numero:x.ficha,fracao:!!x.fracao,letra:x.fracao||''}));}
+/* (30/11/2026) Escrituras ligadas (ex.: TOIC + MH na mesma pasta): os registos são os mesmos para
+   todas — ficam na primeira escritura e levam os dois n.º de processo e os dois códigos de depósito. */
+function fxrLigadas(){const c=FECHO&&FECHO.cont;return!!(c&&c.regsLigados&&c.ordem.length>1);}
+function fxrDono(e){const c=FECHO.cont;return fxrLigadas()?c.esc[c.ordem[0]]:e;}
+function fxrEscsDe(dono){const c=FECHO.cont;return fxrLigadas()&&dono===c.esc[c.ordem[0]]?c.ordem.map(k=>c.esc[k]):[dono];}
+function fxrLigar(){const c=FECHO.cont;
+  if(c.regsLigados){if(!confirm('Desligar as escrituras? Cada uma volta a ter os seus próprios registos. Os registos já criados ficam na primeira.'))return;c.regsLigados=false;FECHO.sujo=true;fechoRender();return;}
+  const outras=c.ordem.slice(1).map(k=>c.esc[k]).filter(e=>(e.regs||[]).some(r=>r.pedidoId));
+  if(outras.length&&!confirm('Uma das outras escrituras já tem registos criados no Registo de escrituras. Ao ligar, passam a contar só os da primeira — apague os outros lá. Continuar?'))return;
+  c.regsLigados=true;const d=c.esc[c.ordem[0]];const regs=fxrRegs(d);
+  /* se o primeiro registo ainda não foi criado, volta a montá-lo com os atos e prédios de todas as escrituras */
+  if(regs[0]&&!regs[0].pedidoId){const n=fxrNovoReg(d,0);regs[0].atos=n.atos;regs[0].predios=n.predios;}
+  FECHO.sujo=true;fechoRender();showToast('Escrituras ligadas — os registos levam os n.º de processo e os códigos de depósito de todas.','success');}
+function fxrPrediosDe(e){const vistos=new Set(),out=[];
+  fxrEscsDe(e).forEach(x=>(x.predios||[]).forEach(p=>{const k=(p.ficha||'')+'|'+(p.fracao||'');if(!p.ficha||vistos.has(k))return;vistos.add(k);
+    out.push({id:fxrId(),concelho:p.concelho||'',freguesia:p.freguesia||'',numero:p.ficha,fracao:!!p.fracao,letra:p.fracao||''});}));return out;}
 function fxrNovoReg(e,i){
   let atos=[];
-  try{if(e.sintese&&window.rcMapaDeSintese)atos=(window.rcMapaDeSintese({dataDoc:e.dia||dpzDiaPasta(FECHO.nome)},{...e.sintese,predio:null}).atos)||[];}catch(_){}
+  const escs=fxrEscsDe(e);
+  escs.forEach(x=>{
+    /* 1.º a síntese do gerador desta escritura; se não houver e a pasta só tem uma escritura, a da pasta */
+    let S=x.sintese;if(!S&&FECHO.cont.ordem.length===1){try{S=etqDadoSync('ESCRITURAS',FECHO.pastaId,'sintese');}catch(_){}}
+    let da=[];try{if(S&&window.rcMapaDeSintese)da=(window.rcMapaDeSintese({dataDoc:x.dia||dpzDiaPasta(FECHO.nome)},{...S,predio:null}).atos)||[];}catch(_){}
+    /* 2.º sem síntese: monta pelos dados do Fecho (produto, NIF do sujeito, banco) — corrige-se depois */
+    if(!da.length){const pr=String((x.proc||{}).produto||x.label||'').toUpperCase(),nif=String((x.sujeito||{}).nif||'').replace(/\D/g,'');
+      const suj=(t,n)=>({id:fxrId(),tipo:t,nif:n||'',estado:'',regime:'',nifConjuge:''});
+      if(/CV|LEASING|DOA|PARTILH/.test(pr))da.push({id:fxrId(),facto:'Aquisição Definitiva',data:x.dia||'',valor:'',cancelamentos:false,cancs:[],sujeitos:[suj('Passivo',''),suj('Ativo',nif)]});
+      if(/CVMH|MH|TOIC/.test(pr))da.push({id:fxrId(),facto:'Hipoteca Voluntária Definitiva',data:x.dia||'',valor:'',cancelamentos:false,cancs:[],
+        sujeitos:[suj('Passivo',nif),suj('Ativo',(x.proc||{}).entidade==='CGD'?'500960046':'')]});}
+    atos=atos.concat(da);});
+  atos.sort((x,y)=>(/cancel/i.test(x.facto)?0:/aquisi/i.test(x.facto)?1:/hipot/i.test(x.facto)?3:2)-(/cancel/i.test(y.facto)?0:/aquisi/i.test(y.facto)?1:/hipot/i.test(y.facto)?3:2));
   return{uid:fxrId(),titulo:`Registo ${i+1}`,pedidoId:null,codDPA:'',predios:fxrPrediosDe(e),atos};
 }
 function fxrSuj(tipo){return{id:fxrId(),tipo:tipo||'Passivo',nif:'',estado:'',regime:'',nifConjuge:''};}
@@ -4980,6 +5008,8 @@ function fxrRegs(e){
     const ant=(FECHO.cont.pedidos||[]).filter(p=>p.pedidoId&&(p.escs||[])[0]===k);
     e.regs=ant.length?ant.map((p,i)=>({uid:fxrId(),titulo:`Registo ${i+1}`,pedidoId:p.pedidoId,codDPA:'',predios:[],atos:[],_porLer:true})):[fxrNovoReg(e,0)];
   }
+  /* (30/11/2026) Registo ainda não criado e vazio (foi montado antes de haver dados): volta a encher-se sozinho */
+  e.regs.forEach((r,i)=>{if(r.pedidoId||r._porLer||(r.atos||[]).length||(r.predios||[]).length)return;const n=fxrNovoReg(e,i);if(n.atos.length||n.predios.length){r.atos=n.atos;r.predios=n.predios;}});
   return e.regs;
 }
 /* lê os pedidos desta(s) escritura(s): o pedido gravado prevalece; os criados no Registo de escrituras entram aqui */
@@ -4991,7 +5021,7 @@ async function fxrCarregar(){
     const L=await fechoListaPed();
     const t=await graphGetAll(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items?$expand=fields&$top=500`);
     const todos=(t.value||[]).map(i=>({id:String(i.id),...(i.fields||{})}));
-    c.ordem.forEach(k=>{const e=c.esc[k];if(!e.registoId)return;const regs=fxrRegs(e);
+    c.ordem.forEach(k=>{const e=c.esc[k];if(!e.registoId)return;if(fxrLigadas()&&k!==c.ordem[0])return;const regs=fxrRegs(e);
       const meus=todos.filter(p=>String(p.EscrituraId||'')===String(e.registoId));
       meus.forEach(p=>{let m={};try{m=JSON.parse(p.AtosJSON||'{}');}catch(_){}
         let r=regs.find(x=>String(x.pedidoId||'')===p.id);
@@ -5004,22 +5034,31 @@ async function fxrCarregar(){
     fechoRender();
   }catch(err){console.warn('[Fecho] registos:',err);}
 }
-function fxrSet(ri,p,v,rer){const e=fechoEsc();fxPor(e.regs[ri],p,v);FECHO.sujo=true;if(rer)fechoRender();}
-function fxrAdd(ri,p,o){const e=fechoEsc();const r=e.regs[ri];const l=p.split('.').reduce((x,k)=>x[k],r);l.push(o);FECHO.sujo=true;fechoRender();}
-function fxrDel(ri,p,i){const e=fechoEsc();const r=e.regs[ri];const l=p.split('.').reduce((x,k)=>x[k],r);l.splice(i,1);FECHO.sujo=true;fechoRender();}
+function fxrSet(ri,p,v,rer){const e=fxrDono(fechoEsc());fxPor(e.regs[ri],p,v);FECHO.sujo=true;if(rer)fechoRender();}
+function fxrAdd(ri,p,o){const e=fxrDono(fechoEsc());const r=e.regs[ri];const l=p.split('.').reduce((x,k)=>x[k],r);l.push(o);FECHO.sujo=true;fechoRender();}
+function fxrDel(ri,p,i){const e=fxrDono(fechoEsc());const r=e.regs[ri];const l=p.split('.').reduce((x,k)=>x[k],r);l.splice(i,1);FECHO.sujo=true;fechoRender();}
 /* Outro ato = registo de qualquer coisa (sem AP — a AP só existe depois). Cancelamento (outro) =
    cancelamento de qualquer coisa, em branco — tem sempre a AP a cancelar. */
-function fxrNovoAto(ri,f){const e=fechoEsc();const a=f==='CancelOutro'?fxrAto('Cancelamento',''):fxrAto(f==='Outro'?'':f);a.data=e.dia||'';
+function fxrNovoAto(ri,f){const e=fxrDono(fechoEsc());const a=f==='CancelOutro'?fxrAto('Cancelamento',''):fxrAto(f==='Outro'?'':f);a.data=e.dia||'';
   /* sugestão: na hipoteca os passivos são os compradores da aquisição */
   if(/hipoteca/i.test(f)){const aq=(e.regs[ri].atos||[]).find(x=>/aquisi/i.test(x.facto));if(aq){const at=aq.sujeitos.filter(s=>s.tipo==='Ativo').map(s=>({...s,id:fxrId(),tipo:'Passivo'}));if(at.length)a.sujeitos=[...at,fxrSuj('Ativo')];}}
   e.regs[ri].atos.push(a);e.regs[ri].atos.sort((x,y)=>(/cancel/i.test(x.facto)?0:/aquisi/i.test(x.facto)?1:/hipot/i.test(x.facto)?3:2)-(/cancel/i.test(y.facto)?0:/aquisi/i.test(y.facto)?1:/hipot/i.test(y.facto)?3:2));
   FECHO.sujo=true;fechoRender();}
-function fxrNovoRegisto(){const e=fechoEsc();const regs=fxrRegs(e);regs.push({uid:fxrId(),titulo:`Registo ${regs.length+1}`,pedidoId:null,codDPA:'',predios:fxrPrediosDe(e),atos:[]});FECHO.sujo=true;fechoRender();}
-function fxrApagarRegisto(ri){const e=fechoEsc(),r=e.regs[ri];
+function fxrRepreencher(ri){const e=fxrDono(fechoEsc()),r=e.regs[ri];
+  if(((r.atos||[]).length||(r.predios||[]).length)&&!confirm('Voltar a preencher este registo com os dados do gerador e do bloco 1? O que escreveu nele perde-se.'))return;
+  const n=fxrNovoReg(e,ri);r.atos=n.atos;r.predios=n.predios;FECHO.sujo=true;fechoRender();
+  if(!n.atos.length&&!n.predios.length)showToast('Não há dados do gerador nem prédios no bloco 1 para esta escritura — preencha à mão.','error');}
+function fxrNovoRegisto(){const e=fxrDono(fechoEsc());const regs=fxrRegs(e);regs.push({uid:fxrId(),titulo:`Registo ${regs.length+1}`,pedidoId:null,codDPA:'',predios:fxrPrediosDe(e),atos:[]});FECHO.sujo=true;fechoRender();}
+function fxrApagarRegisto(ri){const e=fxrDono(fechoEsc()),r=e.regs[ri];
   if(r.pedidoId){showToast('Este registo já existe no Registo de escrituras — apague-o lá («Eliminar»), para não ficar o pedido perdido.','error');return;}
   if(!confirm(`Tirar «${r.titulo}»?`))return;e.regs.splice(ri,1);FECHO.sujo=true;fechoRender();}
-function fxrBloco(e){
-  const regs=fxrRegs(e),E=dpzEsc;
+function fxrBloco(e0){
+  const c=FECHO.cont,e=fxrDono(e0),regs=fxrRegs(e),E=dpzEsc,lig=fxrLigadas();
+  const nomes=c.ordem.map(k=>c.esc[k].label||'Escritura');
+  const procs=fxrEscsDe(e).map(x=>(x.proc||{}).numProcesso).filter(Boolean);
+  const barraLig=c.ordem.length>1?`<div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:.3rem 0;padding:.4rem .6rem;border-radius:8px;background:${lig?'#EEF6F0':'var(--surface2)'}">
+      <button class="btn btn-sm" onclick="fxrLigar()">${lig?'🔗 Desligar escrituras':'🔗 Ligar escrituras num só registo'}</button>
+      <span style="font-size:11.5px;color:var(--text-muted)">${lig?`Registos comuns a ${E(nomes.join(' + '))} · pedido de pagamento com ${procs.length?E(procs.map(x=>'Processo '+x).join(' e ')):'os n.º de processo de todas (ainda por preencher)'}`:`Esta pasta tem ${nomes.length} escrituras (${E(nomes.join(' + '))}). Se os registos são os mesmos, ligue-as.`}</span></div>`:'';
   const inp=(v,on,w,ph,tp)=>`<input class="form-input" type="${tp||'text'}" style="padding:3px 6px;font-size:12px;${w?'width:'+w:''}" value="${E(v==null?'':v)}" placeholder="${ph||''}" ${on}>`;
   const sel=(v,ops,on,w)=>`<select class="form-select" style="padding:3px 5px;font-size:12px;${w?'width:'+w:''}" ${on}><option value="">—</option>${ops.map(o=>`<option${o===v?' selected':''}>${o}</option>`).join('')}</select>`;
   const lbl=t=>`<div style="font-size:10.5px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin:.45rem 0 .2rem">${t}</div>`;
@@ -5050,7 +5089,7 @@ function fxrBloco(e){
         ${canc?lbl('Inscrições a cancelar — AP, data, o que se cancela e valor')+(cancs||'<div style="font-size:11.5px;color:var(--text-faint)">Nenhuma.</div>')+(sub?'':`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="fxrAdd(${ri},'${A}.cancs',{id:fxrId(),ap:'',data:'',facto:'hipoteca',valor:''})">+ AP a cancelar</button>`):''}
         ${lbl('Sujeitos')}${suj||'<div style="font-size:11.5px;color:var(--text-faint)">Nenhum.</div>'}
         ${sub?'':`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="fxrAdd(${ri},'${A}.sujeitos',fxrSuj('${canc?'Ativo':'Passivo'}'))">+ sujeito</button>`}</div>`;}).join('');
-    const codPrinc=ri===0?String((e.proc||{}).codDeposito||'').trim():'';
+    const codPrinc=ri===0?fxrEscsDe(e).map(x=>String((x.proc||{}).codDeposito||'').trim()).filter(Boolean).join(' + '):'';
     const pill=sub?'<span style="font-size:11px;color:#166534">✓ submetido pela Isa — só leitura</span>'
       :r.pedidoId?((r.codDPA||codPrinc)?'<span style="font-size:11px;color:#166534">no Portal Registos</span>':'<span style="font-size:11px;color:#92400E" title="A Isa só o vê quando tiver código de depósito">criado · sem código de depósito</span>')
       :'<span style="font-size:11px;color:var(--text-faint)">cria-se ao Gravar</span>';
@@ -5059,13 +5098,14 @@ function fxrBloco(e){
         <div style="display:flex;gap:.5rem;align-items:center"><input class="form-input" style="padding:3px 6px;font-size:12.5px;font-weight:600;width:150px" value="${E(r.titulo||'')}" ${ro} oninput="${P}'titulo',this.value)"> ${pill}</div>
         <div style="display:flex;gap:.35rem;align-items:center"><span style="font-size:11px;color:var(--text-muted)">Código de depósito</span>
           ${inp(r.codDPA,`${ro} oninput="${P}'codDPA',this.value.trim())"`,'170px',codPrinc?'= '+codPrinc:'quando o tiver')}
+          ${r.pedidoId||sub?'':`<button class="btn btn-sm" style="padding:1px 6px" title="Voltar a preencher com os dados do gerador e do bloco 1 (apaga o que escreveu neste registo)" onclick="fxrRepreencher(${ri})">↻ Preencher</button>`}
           ${sub?'':`<button class="btn btn-sm" style="padding:1px 6px;color:var(--red)" title="Tirar este registo" onclick="fxrApagarRegisto(${ri})">🗑</button>`}</div></div>
       ${lbl('Prédios')}${pred||'<div style="font-size:11.5px;color:var(--text-faint)">Nenhum.</div>'}
       ${sub?'':`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="fxrAdd(${ri},'predios',{id:fxrId(),concelho:'',freguesia:'',numero:'',fracao:false,letra:''})">+ prédio</button>`}
       ${lbl('Atos a registar')}${atos||'<div style="font-size:11.5px;color:var(--text-faint)">Ainda sem atos.</div>'}
       ${sub?'':`<div style="display:flex;gap:.35rem;flex-wrap:wrap;margin-top:.3rem">${[['Aquisição Definitiva','+ Aquisição'],['Hipoteca Voluntária Definitiva','+ Hipoteca'],['Cancelamento','+ Cancelamento de hipoteca'],['CancelOutro','+ Cancelamento (outro, em branco)'],['Outro','+ Outro registo (em branco)']].map(([f,t])=>`<button class="btn btn-sm" style="font-size:11px" onclick="fxrNovoAto(${ri},'${f}')">${t}</button>`).join('')}</div>`}
     </div>`;}).join('');
-  return`<datalist id="fxr-factos">${FXR_FACTOS.map(f=>`<option value="${f}">`).join('')}</datalist>
+  return barraLig+`<datalist id="fxr-factos">${FXR_FACTOS.map(f=>`<option value="${f}">`).join('')}</datalist>
     <div style="font-size:11.5px;color:var(--text-muted);margin:.3rem 0">Vem do gerador; corrija o que for preciso. Ao <b>Gravar</b> cria a linha no Registo de escrituras e os registos («+ Registo»). A Isa só os vê quando tiverem código de depósito.</div>
     ${corpo}<button class="btn btn-sm" style="margin-top:.45rem" onclick="fxrNovoRegisto()">+ Registo</button>`;
 }
@@ -5073,7 +5113,9 @@ function fxrBloco(e){
 async function fxrSincronizar(){
   if(!FECHO_REGISTOS_V2)return 0;
   const c=FECHO.cont;let L=null,criados=0;
-  for(const k of c.ordem){const e=c.esc[k];if(!e.regs||!e.registoId)continue;
+  const lig=fxrLigadas();
+  for(const k of c.ordem){const e=c.esc[k];if(!e.regs||!e.registoId)continue;if(lig&&k!==c.ordem[0])continue;
+    const escs=fxrEscsDe(e);
     for(const [ri,r] of e.regs.entries()){
       if(r.estado==='Submetido'||r._porLer)continue;
       if(!r.pedidoId&&!(r.atos||[]).length)continue;
@@ -5082,15 +5124,20 @@ async function fxrSincronizar(){
       if(r.pedidoId){try{const it=await graphGet(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items/${r.pedidoId}?$expand=fields`);f0=it.fields||{};ant=JSON.parse(f0.AtosJSON||'{}');}catch(_){ant={};}
         if(f0.EstadoPedido==='Submetido'){r.estado='Submetido';continue;}}
       const cod=String(r.codDPA||'').trim()||(ri===0?String((e.proc||{}).codDeposito||'').trim():'')||String(ant.codDPA||'').trim();
+      /* escrituras ligadas: «Processo X e Processo Y» no pedido de pagamento dos registos */
+      const procs=escs.map(x=>String((x.proc||{}).numProcesso||'').trim()).filter(Boolean);
       const m=Object.assign({},ant,{dataDoc:ant.dataDoc||e.dia||dpzDiaPasta(FECHO.nome),tipoEsc:(e.proc||{}).entidade==='CGD'?'CGD':'Particular',ref:FECHO.nome,
-        processo:(e.proc||{}).numProcesso||ant.processo||'',cliente:(e.sujeito||{}).nome||dpzCliente(FECHO.nome),codDPA:cod,predios:r.predios||[],atos:r.atos||[]});
+        processo:procs.length?procs.join(' e Processo # '):(ant.processo||''),cliente:(e.sujeito||{}).nome||dpzCliente(FECHO.nome),codDPA:cod,predios:r.predios||[],atos:r.atos||[]});
       if(!m.docs)m.docs=[];
+      /* os códigos de depósito das outras escrituras ligadas entram como documentos do pedido */
+      if(lig&&ri===0){escs.slice(1).forEach(x=>{const cd=String((x.proc||{}).codDeposito||'').trim();
+        if(cd&&cd!==m.codDPA&&!m.docs.some(d=>String(d.codigo||'').trim()===cd))m.docs.push({id:fxrId(),codigo:cd,descricao:'Documento Particular Autenticado'+(x.label?' ('+x.label+')':'')});});}
       const cods=[m.codDPA,...(m.docs||[]).map(x=>x.codigo)].filter(Boolean).join(' · ');
       if(!r.pedidoId){
         const n=await graphPost(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items`,{fields:{Title:r.titulo||`Registo ${ri+1}`,EscrituraId:parseInt(e.registoId)||0,
           Cliente:m.cliente,Regime:'Normal',EstadoPedido:'Por submeter',CodigosUsar:cods,AtosJSON:JSON.stringify(m)}});
         if(n&&n.id){r.pedidoId=String(n.id);criados++;}
-      }else if(JSON.stringify({a:ant.atos,p:ant.predios,c:ant.codDPA||''})!==JSON.stringify({a:m.atos,p:m.predios,c:m.codDPA||''})||(f0.Title||'')!==(r.titulo||'')){
+      }else if(JSON.stringify({a:ant.atos,p:ant.predios,c:ant.codDPA||'',d:ant.docs||[],pr:ant.processo||''})!==JSON.stringify({a:m.atos,p:m.predios,c:m.codDPA||'',d:m.docs,pr:m.processo||''})||(f0.Title||'')!==(r.titulo||'')){
         await graphPatch(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items/${r.pedidoId}/fields`,{Title:r.titulo||f0.Title,AtosJSON:JSON.stringify(m),CodigosUsar:cods,EscrituraId:parseInt(e.registoId)||0});
       }
       r.codDPA=r.codDPA||'';
