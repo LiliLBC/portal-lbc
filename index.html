@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-11-30.15">
+<meta name="versao" content="Portal LBC · piloto · v2026-11-30.16">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -5073,8 +5073,18 @@ function fxrNovoAto(ri,f){const e=fxrDono(fechoEsc());const a=f==='CancelOutro'?
 /* (30/11/2026) Vários códigos por registo: o principal (acima) + os outros documentos — o código do
    outro contrato (ex.: TOIC + MH), distrates/cancelamentos, procurações… Vão para o mapa como «docs»,
    tal como no «+ Registo» do Registo de escrituras. */
+/* Códigos que vão mesmo no pedido (o que o Gravar faz): principal escrito ou, no 1.º registo, o do bloco 1;
+   com escrituras ligadas, os das outras entram sozinhos. */
+function fxrCodigosEfetivos(e,r){
+  const ri=(e.regs||[]).indexOf(r),escs=fxrEscsDe(e);
+  const pr=String(r.codDPA||'').trim()||(ri===0?String((escs[0].proc||{}).codDeposito||'').trim():'');
+  const out=pr?[{codigo:pr,descricao:'principal'+(String(r.codDPA||'').trim()?'':' (do bloco 1'+(escs[0].label?' · '+escs[0].label:'')+')')}]:[];
+  (r.docs||[]).forEach(d=>{const cd=String(d.codigo||'').trim();if(cd&&!out.some(o=>o.codigo===cd))out.push({codigo:cd,descricao:d.descricao||''});});
+  if(fxrLigadas()&&ri===0)escs.slice(1).forEach(x=>{const cd=String((x.proc||{}).codDeposito||'').trim();if(cd&&!out.some(o=>o.codigo===cd))out.push({codigo:cd,descricao:'automático (escritura ligada'+(x.label?' · '+x.label:'')+')'});});
+  return out;
+}
 function fxrSugestoes(e,r){
-  const c=FECHO.cont,ja=new Set([String(r.codDPA||'').trim(),...(r.docs||[]).map(d=>String(d.codigo||'').trim())].filter(Boolean));
+  const c=FECHO.cont,ja=new Set(fxrCodigosEfetivos(e,r).map(x=>x.codigo));
   const out=[];
   c.ordem.forEach(k=>{const x=c.esc[k],cd=String((x.proc||{}).codDeposito||'').trim();if(cd&&!ja.has(cd))out.push({codigo:cd,descricao:'Documento Particular Autenticado ('+(x.label||'escritura')+')'});
     fechoCodRelsDe(x).forEach(rel=>{const cr=String(rel.codigo||'').trim();if(cr&&!ja.has(cr)&&!out.some(o=>o.codigo===cr))out.push({codigo:cr,descricao:rel.descricao||'Documento relacionado'});});});
@@ -5086,8 +5096,11 @@ function fxrCodigosHTML(e,r,ri,sub){
       <input class="form-input" style="padding:3px 6px;font-size:12px" value="${E(d.codigo||'')}" placeholder="Código" ${ro} oninput="fxrSet(${ri},'docs.${di}.codigo',this.value.trim())">
       <input class="form-input" style="padding:3px 6px;font-size:12px" value="${E(d.descricao||'')}" placeholder="O que é (DPA do TOIC, distrate da hipoteca…)" ${ro} oninput="fxrSet(${ri},'docs.${di}.descricao',this.value)">
       ${sub?'':`<button class="btn btn-sm" style="padding:1px 5px;color:var(--red)" onclick="fxrDel(${ri},'docs',${di})">×</button>`}</div>`).join('');
-  const sug=sub?[]:fxrSugestoes(e,r);
-  return `<div style="font-size:10.5px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin:.45rem 0 .2rem">Outros códigos deste registo</div>
+  const sug=sub?[]:fxrSugestoes(e,r),efet=fxrCodigosEfetivos(e,r);
+  return `<div style="font-size:11.5px;margin:.4rem 0 .1rem;padding:.3rem .5rem;border-radius:6px;background:${efet.length?'#EEF6F0':'#FFF7E6'}">${efet.length
+      ?'<b>Vão neste registo:</b> '+efet.map(x=>`${E(x.codigo)} <span style="color:var(--text-muted)">(${E(x.descricao||'documento')})</span>`).join(' · ')
+      :'<span style="color:#92400E">Ainda sem código de depósito — a Isa só vê este registo quando tiver um.</span>'}</div>
+    <div style="font-size:10.5px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin:.45rem 0 .2rem">Outros códigos deste registo</div>
     ${linhas||'<div style="font-size:11.5px;color:var(--text-faint)">Só o código principal.</div>'}
     ${sub?'':`<div style="display:flex;gap:.3rem;flex-wrap:wrap;align-items:center"><button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="fxrAdd(${ri},'docs',{id:fxrId(),codigo:'',descricao:''})">+ outro código</button>
       ${sug.map(x=>`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px;border-style:dashed" title="Juntar este código" onclick='fxrAdd(${ri},"docs",${JSON.stringify({id:'',codigo:x.codigo,descricao:x.descricao}).replace(/'/g,"&#39;")})'>+ ${E(x.codigo)} · ${E(x.descricao)}</button>`).join('')}</div>`}`;
