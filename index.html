@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-11-30.10">
+<meta name="versao" content="Portal LBC · piloto · v2026-11-30.11">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -5034,7 +5034,12 @@ async function fxrCarregar(){
     fechoRender();
   }catch(err){console.warn('[Fecho] registos:',err);}
 }
-function fxrSet(ri,p,v,rer){const e=fxrDono(fechoEsc());fxPor(e.regs[ri],p,v);FECHO.sujo=true;if(rer)fechoRender();}
+/* Total do registo: a mesma conta do «+ Registo» do Registo de escrituras (valor dos atos + valor das inscrições a cancelar). */
+function fxrNum(v){if(v===''||v==null)return 0;const t=String(v).replace(/\s|€/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.');const n=parseFloat(t);return isNaN(n)?0:n;}
+function fxrTotal(r){let t=0;(r.atos||[]).forEach(a=>{t+=fxrNum(a.valor);if(/cancel/i.test(a.facto)||a.cancelamentos)(a.cancs||[]).forEach(c=>t+=fxrNum(c.valor));});return t;}
+const fxrEur=n=>n.toLocaleString('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
+function fxrSet(ri,p,v,rer){const e=fxrDono(fechoEsc());fxPor(e.regs[ri],p,v);FECHO.sujo=true;if(rer)fechoRender();
+  else{const el=document.getElementById('fxr-tot-'+ri);if(el)el.textContent=fxrEur(fxrTotal(e.regs[ri]));}}
 function fxrAdd(ri,p,o){const e=fxrDono(fechoEsc());const r=e.regs[ri];const l=p.split('.').reduce((x,k)=>x[k],r);l.push(o);FECHO.sujo=true;fechoRender();}
 function fxrDel(ri,p,i){const e=fxrDono(fechoEsc());const r=e.regs[ri];const l=p.split('.').reduce((x,k)=>x[k],r);l.splice(i,1);FECHO.sujo=true;fechoRender();}
 /* Outro ato = registo de qualquer coisa (sem AP — a AP só existe depois). Cancelamento (outro) =
@@ -5129,6 +5134,7 @@ function fxrBloco(e0){
       ${lbl('Prédios')}${pred||'<div style="font-size:11.5px;color:var(--text-faint)">Nenhum.</div>'}
       ${sub?'':`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="fxrAdd(${ri},'predios',{id:fxrId(),concelho:'',freguesia:'',numero:'',fracao:false,letra:''})">+ prédio</button>`}
       ${lbl('Atos a registar')}${atos||'<div style="font-size:11.5px;color:var(--text-faint)">Ainda sem atos.</div>'}
+      <div style="display:flex;justify-content:flex-end;align-items:center;gap:.5rem;margin:.4rem 0 .2rem;font-size:13px"><span style="color:var(--text-muted)">Total do registo</span><b id="fxr-tot-${ri}" style="font-family:'DM Mono',monospace">${fxrEur(fxrTotal(r))}</b></div>
       ${sub?'':`<div style="display:flex;gap:.35rem;flex-wrap:wrap;margin-top:.3rem">${[['Aquisição Definitiva','+ Aquisição'],['Hipoteca Voluntária Definitiva','+ Hipoteca'],['Cancelamento','+ Cancelamento de hipoteca'],['CancelOutro','+ Cancelamento (outro, em branco)'],['Outro','+ Outro registo (em branco)']].map(([f,t])=>`<button class="btn btn-sm" style="font-size:11px" onclick="fxrNovoAto(${ri},'${f}')">${t}</button>`).join('')}</div>`}
     </div>`;}).join('');
   return barraLig+`<datalist id="fxr-factos">${FXR_FACTOS.map(f=>`<option value="${f}">`).join('')}</datalist>
@@ -5160,12 +5166,14 @@ async function fxrSincronizar(){
       if(lig&&ri===0){escs.slice(1).forEach(x=>{const cd=String((x.proc||{}).codDeposito||'').trim();
         if(cd&&cd!==m.codDPA&&!m.docs.some(d=>String(d.codigo||'').trim()===cd))m.docs.push({id:fxrId(),codigo:cd,descricao:'Documento Particular Autenticado'+(x.label?' ('+x.label+')':'')});});}
       const cods=[m.codDPA,...(m.docs||[]).map(x=>x.codigo)].filter(Boolean).join(' · ');
+      /* valor do pedido: como o Registo de escrituras grava (referência MB, se já houver; senão o total) */
+      const tot=fxrTotal(m);m.totalAtos=tot;const valPed=fxrNum(m.mbVal)||tot;
       if(!r.pedidoId){
         const n=await graphPost(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items`,{fields:{Title:r.titulo||`Registo ${ri+1}`,EscrituraId:parseInt(e.registoId)||0,
-          Cliente:m.cliente,Regime:'Normal',EstadoPedido:'Por submeter',CodigosUsar:cods,AtosJSON:JSON.stringify(m)}});
+          Cliente:m.cliente,Regime:'Normal',EstadoPedido:'Por submeter',CodigosUsar:cods,ValorPedido:valPed,AtosJSON:JSON.stringify(m)}});
         if(n&&n.id){r.pedidoId=String(n.id);criados++;}
       }else if(JSON.stringify({a:ant.atos,p:ant.predios,c:ant.codDPA||'',d:ant.docs||[],pr:ant.processo||''})!==JSON.stringify({a:m.atos,p:m.predios,c:m.codDPA||'',d:m.docs,pr:m.processo||''})||(f0.Title||'')!==(r.titulo||'')){
-        await graphPatch(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items/${r.pedidoId}/fields`,{Title:r.titulo||f0.Title,AtosJSON:JSON.stringify(m),CodigosUsar:cods,EscrituraId:parseInt(e.registoId)||0});
+        await graphPatch(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items/${r.pedidoId}/fields`,{Title:r.titulo||f0.Title,AtosJSON:JSON.stringify(m),CodigosUsar:cods,ValorPedido:valPed,EscrituraId:parseInt(e.registoId)||0});
       }
       r.codDPA=r.codDPA||'';
     }}
