@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-11-30.4">
+<meta name="versao" content="Portal LBC · piloto · v2026-11-30.5">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1159,6 +1159,7 @@ tbody tr:hover td{background:#FAFAF8}
           <div class="modal-box-title">Partilhar Código de Depósito</div>
           <div style="display:flex;gap:.5rem;margin-bottom:1.25rem;border-bottom:1px solid var(--border);padding-bottom:.75rem">
             <button id="dep-tab-email" onclick="depSetTab('email')" style="flex:1;padding:.5rem;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:#fff;font-size:13px;cursor:pointer">✉ Email (Outlook)</button>
+            <button id="dep-tab-imob" onclick="depSetTab('imob')" style="flex:1;padding:.5rem;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13px;cursor:pointer">🏠 Imobiliária</button>
             <button id="dep-tab-whatsapp" onclick="depSetTab('whatsapp')" style="flex:1;padding:.5rem;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13px;cursor:pointer">💬 WhatsApp</button>
           </div>
           <div id="dep-panel-email">
@@ -1198,6 +1199,25 @@ tbody tr:hover td{background:#FAFAF8}
               <button class="btn" onclick="enviarWhatsAppDeposito()" style="flex:2;background:#25D366;color:#fff;border-color:#25D366">
                 💬 Abrir WhatsApp
               </button>
+            </div>
+          </div>
+          <!-- (30/11/2026) Imobiliária: contrato (o do gerador, assinado em PDF — não o DPA completo) e cheques, em anexo -->
+          <div id="dep-panel-imob" style="display:none">
+            <div class="field-group" style="margin-bottom:.75rem">
+              <div class="field-label">Para (e-mail da imobiliária)</div>
+              <input type="email" class="form-input" id="imob-para" placeholder="imobiliaria@email.pt">
+              <div id="imob-contactos" style="display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.4rem"></div>
+            </div>
+            <div class="field-group" style="margin-bottom:.75rem"><div class="field-label">Assunto</div><input type="text" class="form-input" id="imob-assunto"></div>
+            <div class="field-group" style="margin-bottom:.75rem"><div class="field-label">Mensagem</div>
+              <textarea class="form-input" id="imob-corpo" rows="8" style="resize:vertical;font-family:inherit;font-size:13px;line-height:1.6"></textarea></div>
+            <div class="field-group" style="margin-bottom:.75rem"><div class="field-label">Anexos</div>
+              <div id="imob-anexos" style="font-size:12.5px">A carregar…</div>
+              <label class="btn btn-sm" style="cursor:pointer;margin-top:.4rem">＋ Juntar ficheiro do computador<input type="file" multiple accept="application/pdf,image/*" style="display:none" onchange="imobJuntarLocais(this.files);this.value=''"></label>
+            </div>
+            <div class="modal-actions">
+              <button class="btn" onclick="fecharModalCodDeposito()" style="flex:1">Cancelar</button>
+              <button class="btn btn-primary" id="imob-btn" onclick="imobCriarEmail()" style="flex:2">✉ Criar e-mail com anexos no Outlook</button>
             </div>
           </div>
         </div>
@@ -3166,6 +3186,7 @@ function abrirModalCodDeposito(){
   document.getElementById('dep-wa-mensagem').value=textoDeposito(cod,'wa');
   // Renderizar lista clicável de outros contactos disponíveis
   renderContactosNoModal(contactos);
+  ['imob-para','imob-assunto','imob-corpo'].forEach(i=>{const el=document.getElementById(i);if(el)el.value='';});IMOB={anexos:[],locais:[]};
   depSetTab('email');
   document.getElementById('modal-cod-deposito').classList.add('show');
   // Enriquecer com os contactos guardados na pasta (CONTACTOS_CLIENTE.json), se existirem
@@ -3209,6 +3230,11 @@ function fecharModalCodDeposito(){
 }
 
 function depSetTab(tab){
+  const pi=document.getElementById('dep-panel-imob'),ti=document.getElementById('dep-tab-imob');
+  const on='flex:1;padding:.5rem;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:#fff;font-size:13px;cursor:pointer',off='flex:1;padding:.5rem;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13px;cursor:pointer';
+  if(pi){pi.style.display=tab==='imob'?'block':'none';ti.style.cssText=tab==='imob'?on:off;}
+  if(tab==='imob'){document.getElementById('dep-panel-email').style.display='none';document.getElementById('dep-panel-whatsapp').style.display='none';
+    document.getElementById('dep-tab-email').style.cssText=off;document.getElementById('dep-tab-whatsapp').style.cssText=off;imobPreparar();return;}
   const isEmail=tab==='email';
   document.getElementById('dep-panel-email').style.display=isEmail?'block':'none';
   document.getElementById('dep-panel-whatsapp').style.display=isEmail?'none':'block';
@@ -3216,6 +3242,90 @@ function depSetTab(tab){
   document.getElementById('dep-tab-whatsapp').style.cssText=isEmail?'flex:1;padding:.5rem;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13px;cursor:pointer':'flex:1;padding:.5rem;border-radius:8px;border:1px solid #25D366;background:#25D366;color:#fff;font-size:13px;cursor:pointer';
 }
 
+/* ════ (30/11/2026) E-mail à imobiliária com anexos ════
+   Vai só o contrato gerado no gerador (assinado, em PDF) e os cheques — nunca o DPA completo com
+   termo e documento complementar. Os anexos vêm dos documentos do Fecho desta escritura (ou do
+   computador). Cria um RASCUNHO no Outlook com os anexos e abre-o: revê-se e envia-se de lá. */
+let IMOB={anexos:[],locais:[]};
+async function regFechoDaFicha(){
+  let pastaId=null,nome='';
+  const it=painelItemId?(todosRegistosReg||[]).find(i=>String(i.id)===String(painelItemId)):null;
+  const url=(it&&it[F.ligacaoPasta])||painelPastaUrl||'';
+  if(window._painelPasta&&(!it||!it[F.ligacaoPasta]||fxUrlIgual(painelPastaUrl||'',it[F.ligacaoPasta]))){pastaId=window._painelPasta.id;nome=window._painelPasta.nome;}
+  if(!pastaId&&url){const p=[...((typeof todasPastas!=='undefined'&&todasPastas)||[]),...((typeof pastasPainel!=='undefined'&&pastasPainel)||[])].find(x=>fxUrlIgual(x.webUrl,url));
+    if(p){pastaId=p.id;nome=p.name||p.nome;}
+    else{const enc='u!'+btoa(unescape(encodeURIComponent(url))).replace(/=+$/,'').replace(/\//g,'_').replace(/\+/g,'-');
+      const d=await graphGet(`${GRAPH_BASE}/shares/${enc}/driveItem?$select=id,name`);pastaId=d.id;nome=d.name;}}
+  if(!pastaId)return null;
+  await etqDadoLer('ESCRITURAS',pastaId,'deposito');const raw=etqDadoSync('ESCRITURAS',pastaId,'deposito');if(!raw)return{pastaId,nome,cont:null,e:null};
+  const cont=dpzContentor(JSON.parse(JSON.stringify(raw)),nome);
+  const k=(painelItemId&&cont.ordem.find(x=>String(cont.esc[x].registoId)===String(painelItemId)))||cont.ordem[0];
+  return{pastaId,nome,cont,e:cont.esc[k]};
+}
+async function imobPreparar(){
+  const nome=(document.getElementById('p-nome')?.value||'').trim(),dt=document.getElementById('p-data')?.value||'';
+  const dPT=dt?dt.split('-').reverse().join('/'):'';
+  const ct=recolherContactos();const ems=ct.emails.filter(x=>x.tipo==='Imobiliária');
+  const para=document.getElementById('imob-para');if(!para.value)para.value=(ems[0]||{}).valor||'';
+  document.getElementById('imob-contactos').innerHTML=(ems.length?ems:ct.emails).map(x=>`<button type="button" onclick="document.getElementById('imob-para').value='${String(x.valor).replace(/'/g,'')}'" style="padding:3px 8px;border:1px solid var(--border);border-radius:5px;background:var(--surface2);font-size:10px;cursor:pointer">${escHtml(x.valor)}${x.tipo?' · '+escHtml(x.tipo):''}</button>`).join(' ')
+    ||'<span style="font-size:10px;color:var(--text-faint)">Sem e-mail de imobiliária nos contactos — escreva-o acima</span>';
+  const as=document.getElementById('imob-assunto');if(!as.value)as.value=`Contrato e cheques${nome?' — '+nome:''}${dPT?' — escritura de '+dPT:''}`;
+  /* ⚠ texto novo — pode alterar à vontade antes de criar o e-mail */
+  const co=document.getElementById('imob-corpo');if(!co.value)co.value=`Boa tarde,\n\nEnvio em anexo o contrato${dPT?' celebrado em '+dPT:''}${nome?', referente a '+nome:''}, e a cópia dos cheques de pagamento.\n\nCom os melhores cumprimentos,\nLiliana Burrica Cardoso\nSolicitadora`;
+  const box=document.getElementById('imob-anexos');box.innerHTML='A procurar os documentos do Fecho…';IMOB={anexos:[],locais:IMOB.locais||[]};
+  try{const f=await regFechoDaFicha();
+    const docs=((f&&f.e&&f.e.docs)||[]).filter(x=>x.fileId);
+    IMOB.anexos=docs.map(x=>({id:x.fileId,nome:x.ficheiro||(x.desc+'.pdf'),desc:x.desc||'',
+      sel:x.fixo!=='dpa'&&/cheque|contrato/i.test((x.desc||'')+' '+(x.ficheiro||''))}));
+    imobPintar(f&&!f.cont?'Esta pasta ainda não tem Fecho.':'');
+  }catch(err){box.innerHTML=`<span style="color:var(--red)">Não consegui ler o Fecho: ${escHtml(err.message)}</span>`;}
+}
+function imobPintar(aviso){
+  const box=document.getElementById('imob-anexos');
+  const l=IMOB.anexos.map((a,i)=>`<label style="display:flex;gap:.45rem;align-items:center;padding:.2rem 0"><input type="checkbox" ${a.sel?'checked':''} onchange="IMOB.anexos[${i}].sel=this.checked"> 📄 ${escHtml(a.desc||a.nome)} <span style="color:var(--text-faint);font-size:11px">${escHtml(a.nome)}</span>${/documento particular autenticado/i.test(a.desc)?' <span style="color:#92400E;font-size:11px">— DPA completo, não costuma ir</span>':''}</label>`).join('')
+    +IMOB.locais.map((f,i)=>`<label style="display:flex;gap:.45rem;align-items:center;padding:.2rem 0"><input type="checkbox" checked onchange="IMOB.locais[${i}]._fora=!this.checked"> 💻 ${escHtml(f.name)}</label>`).join('');
+  box.innerHTML=(aviso?`<div style="color:#92400E;font-size:11.5px;margin-bottom:.3rem">${escHtml(aviso)}</div>`:'')+(l||'<div style="font-size:11.5px;color:var(--text-faint)">O Fecho desta escritura não tem ficheiros. Junte o contrato assinado e os cheques do computador, ou ponha-os no Fecho (destino «Arquivo»).</div>')
+    +'<div style="font-size:11px;color:var(--text-muted);margin-top:.3rem">Dica: no Fecho, ponha o contrato do gerador assinado como documento «Contrato (imobiliária)», destino Arquivo — passa a vir aqui já marcado.</div>';
+}
+function imobJuntarLocais(fs){IMOB.locais=[...(IMOB.locais||[]),...[...fs]];imobPintar();}
+function imobB64(buf){let s='';const b=new Uint8Array(buf);for(let i=0;i<b.length;i+=0x8000)s+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(s);}
+async function imobAnexar(msgId,nome,buf){
+  const H={'Authorization':'Bearer '+graphToken,'Content-Type':'application/json'};
+  const tipo=/\.pdf$/i.test(nome)?'application/pdf':/\.png$/i.test(nome)?'image/png':/\.jpe?g$/i.test(nome)?'image/jpeg':'application/octet-stream';
+  if(buf.byteLength<3*1024*1024){
+    const r=await fetch(`${GRAPH_BASE}/me/messages/${msgId}/attachments`,{method:'POST',headers:H,body:JSON.stringify({'@odata.type':'#microsoft.graph.fileAttachment',name:nome,contentType:tipo,contentBytes:imobB64(buf)})});
+    if(!r.ok)throw new Error(`anexo «${nome}»: erro ${r.status}`);return;}
+  /* ficheiros grandes: sessão de envio por partes */
+  const s=await fetch(`${GRAPH_BASE}/me/messages/${msgId}/attachments/createUploadSession`,{method:'POST',headers:H,body:JSON.stringify({AttachmentItem:{attachmentType:'file',name:nome,size:buf.byteLength,contentType:tipo}})});
+  if(!s.ok)throw new Error(`anexo «${nome}»: erro ${s.status}`);const up=(await s.json()).uploadUrl;
+  const T=3276800;for(let i=0;i<buf.byteLength;i+=T){const fim=Math.min(i+T,buf.byteLength);
+    const r=await fetch(up,{method:'PUT',headers:{'Content-Type':'application/octet-stream','Content-Range':`bytes ${i}-${fim-1}/${buf.byteLength}`},body:buf.slice(i,fim)});
+    if(!r.ok&&r.status!==200&&r.status!==201)throw new Error(`anexo «${nome}»: erro ${r.status}`);}
+}
+async function imobCriarEmail(){
+  const para=document.getElementById('imob-para').value.trim(),assunto=document.getElementById('imob-assunto').value.trim(),corpo=document.getElementById('imob-corpo').value;
+  if(!para){showToast('Escreva o e-mail da imobiliária.','error');return;}
+  const sel=IMOB.anexos.filter(a=>a.sel),loc=(IMOB.locais||[]).filter(f=>!f._fora);
+  if(!sel.length&&!loc.length&&!confirm('Não escolheu nenhum anexo. Criar o e-mail na mesma?'))return;
+  if(sel.some(a=>/documento particular autenticado/i.test(a.desc))&&!confirm('Escolheu o DPA completo (com termo e documento complementar). Para a imobiliária costuma ir só o contrato do gerador. Continuar?'))return;
+  const btn=document.getElementById('imob-btn');btn.disabled=true;const t0=btn.textContent;
+  try{
+    await renovarToken();
+    btn.textContent='A criar o rascunho…';
+    const m=await fetch(`${GRAPH_BASE}/me/messages`,{method:'POST',headers:{'Authorization':'Bearer '+graphToken,'Content-Type':'application/json'},
+      body:JSON.stringify({subject:assunto,body:{contentType:'Text',content:corpo},toRecipients:para.split(/[;,]\s*/).filter(Boolean).map(x=>({emailAddress:{address:x}}))})});
+    if(!m.ok)throw new Error('não consegui criar o rascunho (erro '+m.status+')');const msg=await m.json();
+    let n=0;
+    for(const a of sel){btn.textContent=`A anexar ${++n}/${sel.length+loc.length}…`;
+      const r=await fetch(`${GRAPH_BASE}/drives/${bibliotecaId}/items/${a.id}/content`,{headers:{Authorization:'Bearer '+graphToken}});
+      if(!r.ok)throw new Error(`não consegui ler «${a.nome}» (erro ${r.status})`);await imobAnexar(msg.id,a.nome,await r.arrayBuffer());}
+    for(const f of loc){btn.textContent=`A anexar ${++n}/${sel.length+loc.length}…`;await imobAnexar(msg.id,f.name,await f.arrayBuffer());}
+    window.open(msg.webLink||'https://outlook.cloud.microsoft/mail/drafts','_blank');
+    showToast('Rascunho criado no Outlook com os anexos — reveja e carregue em Enviar.','success');
+    IMOB.locais=[];fecharModalCodDeposito();
+  }catch(err){showToast('Erro: '+err.message,'error');}
+  finally{btn.disabled=false;btn.textContent=t0;}
+}
 function enviarEmailDeposito(){
   const para=document.getElementById('dep-email-para').value.trim();
   const assunto=document.getElementById('dep-email-assunto').value.trim();
