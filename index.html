@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-01.4">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-01.5">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -3363,14 +3363,32 @@ let IMOB_ASSIN=null;
 async function imobAssinatura(){
   if(IMOB_ASSIN)return IMOB_ASSIN;
   const H={Authorization:'Bearer '+graphToken};
+  /* (01/12/2026) As imagens da assinatura (logótipos) passam a ir como anexos novos, com identificadores
+     próprios — antes apontavam para os do e-mail antigo e apareciam partidas. Uma imagem que não se
+     consiga trazer sai da assinatura em vez de aparecer partida. */
+  const norm=c=>String(c||'').replace(/^<|>$/g,'').trim().toLowerCase();
+  const b64=buf=>{let t='';const u=new Uint8Array(buf);for(let i=0;i<u.length;i+=0x8000)t+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(t);};
   try{const r=await fetch(`${GRAPH_BASE}/me/mailFolders('sentitems')/messages?$top=25&$select=id,body,hasAttachments&$orderby=sentDateTime desc`,{headers:H});
     if(!r.ok)return IMOB_ASSIN={html:'',inline:[]};
     for(const m of (await r.json()).value||[]){
       const html=(m.body||{}).content||'';if(!/id=["']?(x_)?Signature/i.test(html))continue;
       const d=new DOMParser().parseFromString(html,'text/html');const sg=d.querySelector('#Signature,#x_Signature,[id$="_Signature"]');if(!sg||!sg.textContent.trim())continue;
-      const cids=[...sg.querySelectorAll('img[src^="cid:"]')].map(i=>i.getAttribute('src').slice(4));const inline=[];
-      if(cids.length&&m.hasAttachments){try{const a=await fetch(`${GRAPH_BASE}/me/messages/${m.id}/attachments`,{headers:H});
-        for(const x of (await a.json()).value||[])if(x.contentId&&cids.includes(x.contentId))inline.push({'@odata.type':'#microsoft.graph.fileAttachment',name:x.name,contentType:x.contentType,contentBytes:x.contentBytes,contentId:x.contentId,isInline:true});}catch(_){}}
+      let anexos=[];
+      if(m.hasAttachments||sg.querySelector('img[src^="cid:"]')){try{const a=await fetch(`${GRAPH_BASE}/me/messages/${m.id}/attachments`,{headers:H});anexos=(await a.json()).value||[];}catch(_){}}
+      const inline=[];let n=0;
+      for(const img of [...sg.querySelectorAll('img')]){
+        const src=img.getAttribute('src')||'';let bytes=null,tipo='image/png',nome='assinatura.png';
+        if(/^cid:/i.test(src)){const c=norm(src.slice(4));
+          const x=anexos.find(y=>norm(y.contentId)===c)||anexos.find(y=>c.split('@')[0]&&norm(y.contentId).split('@')[0]===c.split('@')[0])||anexos.find(y=>norm(y.name)===c.split('@')[0]);
+          if(x&&x.contentBytes){bytes=x.contentBytes;tipo=x.contentType||tipo;nome=x.name||nome;}
+          else if(x&&x.id){try{const g=await fetch(`${GRAPH_BASE}/me/messages/${m.id}/attachments/${x.id}`,{headers:H});const j=await g.json();if(j.contentBytes){bytes=j.contentBytes;tipo=j.contentType||tipo;nome=j.name||nome;}}catch(_){}}}
+        else if(/^data:/i.test(src)){continue;}
+        else if(/^https?:/i.test(src)){try{const g=await fetch(src);if(g.ok){const bl=await g.blob();bytes=b64(await bl.arrayBuffer());tipo=bl.type||tipo;}}catch(_){}
+          if(!bytes)continue;}   /* imagem da web que não se consegue trazer: fica o endereço */
+        if(!bytes){img.remove();continue;}
+        const cid=`assinaturaLBC${++n}`;img.setAttribute('src','cid:'+cid);
+        inline.push({'@odata.type':'#microsoft.graph.fileAttachment',name:nome,contentType:tipo,contentBytes:bytes,contentId:cid,isInline:true});
+      }
       sg.removeAttribute('id');return IMOB_ASSIN={html:sg.outerHTML,inline};}
   }catch(_){}
   return IMOB_ASSIN={html:'',inline:[]};
