@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-01.5">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-01.6">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16795,7 +16795,7 @@ const L={col:'PessoalColaboradores',mov:'PessoalMovimentos',aus:'PessoalAusencia
    Isto evita ter de acertar o código sempre que o SharePoint recusa um nome. */
 const CAND={
   col:{tipo:['TipoServico','Tipo_Servico','TipoColaborador'],valor:['ValorMensal','Valor_Mensal'],
-       dias:['DiasFeriasAno','Dias_Ferias_Ano','DiasFerias'],nif:['NIF','Nif'],
+       dias:['DiasFeriasAno','Dias_Ferias_Ano','DiasFerias'],nif:['NIF','Nif'],iban:['IBAN','Iban','IBAN_Colaborador'],
        inicio:['DataInicio','Data_Inicio','DataAdmissao'],ativo:['Ativo','EstaAtivo','Activo'],cor:['Cor']},
   mov:{ref:['ColaboradorRef','Colaborador_Ref','ColabRef'],nome:['ColaboradorNome','Colaborador_Nome','Colaborador'],
        data:['DataMov','Data','Data_Mov'],tipo:['TipoMov','Tipo_Mov','TipoMovimento'],
@@ -17181,9 +17181,13 @@ function avencasPorLancarHTML(doPeriodo){
   if(!falta.length)return'';
   return`<div class="notice notice-info" style="font-size:11px;display:block;margin:0 0 .5rem">
     <b>Avenças de ${MESES[parseInt(dMes)].toLowerCase()} por lançar:</b>
-    ${falta.map(c=>`<div style="display:flex;align-items:center;gap:.5rem;margin-top:.25rem">
-      <span style="flex:1">· ${esc(cNome(c))} — ${eur(cValor(c))}</span>
+    ${falta.map(c=>`<div style="display:flex;align-items:center;gap:.5rem;margin-top:.25rem;flex-wrap:wrap">
+      <span style="flex:1;min-width:220px">· ${esc(cNome(c))} — ${eur(cValor(c))}</span>
+      ${FLD.col.iban?`<input class="form-input" id="pd-iban-${c.id}" value="${esc(c[FLD.col.iban]||'')}" placeholder="IBAN" style="width:250px;font-size:11px;padding:2px 6px;font-family:'DM Mono',monospace">
+        <button class="btn btn-sm" onclick="pesGravarIban('${c.id}')" style="padding:1px 8px;font-size:10px" title="Guardar o IBAN deste colaborador">Gravar</button>
+        <button class="btn btn-sm" onclick="pesCopiarIban('${c.id}')" style="padding:1px 8px;font-size:10px" title="Copiar o IBAN para a transferência">Copiar</button>`:''}
       <button class="btn btn-sm" onclick="pesLancarAvencaDash('${c.id}')" style="padding:1px 8px;font-size:10px">Lançar</button></div>`).join('')}
+    ${FLD.col.iban?'':'<div style="margin-top:.35rem;color:var(--text-muted)">Para guardar o IBAN de cada avençado, crie a coluna <b>IBAN</b> (uma linha de texto) na lista <b>PessoalColaboradores</b> e atualize.</div>'}
   </div>`;
 }
 function renderDash(){
@@ -17495,6 +17499,8 @@ function modalColab(id){
         <input class="form-input" id="pc-dias" type="number" value="${cc?cDias(cc):22}" style="width:100%"></div>`:''}
       ${FLD.col.nif?`<div class="field-group"><div class="field-label">NIF</div>
         <input class="form-input" id="pc-nif" value="${cc?esc(cc[FLD.col.nif]||''):''}" style="width:100%"></div>`:''}
+      ${FLD.col.iban?`<div class="field-group"><div class="field-label">IBAN</div>
+        <input class="form-input" id="pc-iban" value="${cc?esc(cc[FLD.col.iban]||''):''}" placeholder="PT50 …" style="width:100%;font-family:'DM Mono',monospace"></div>`:''}
       ${FLD.col.inicio?`<div class="field-group"><div class="field-label">Início</div>
         <input class="form-input" id="pc-inicio" type="date" value="${cc?dia10(cc[FLD.col.inicio]):''}" style="width:100%"></div>`:''}
       ${FLD.col.ativo?`<div class="field-group field-full"><label style="display:flex;align-items:center;gap:7px;font-size:12.5px;cursor:pointer">
@@ -17514,6 +17520,7 @@ async function guardarColab(){
   body[FLD.col.valor]=num($('pc-valor').value);
   if(FLD.col.dias&&$('pc-dias'))body[FLD.col.dias]=parseInt($('pc-dias').value)||22;
   if(FLD.col.nif&&$('pc-nif'))body[FLD.col.nif]=$('pc-nif').value.trim();
+  if(FLD.col.iban&&$('pc-iban'))body[FLD.col.iban]=$('pc-iban').value.replace(/\s+/g,'').toUpperCase().replace(/(.{4})/g,'$1 ').trim();
   if(FLD.col.inicio&&$('pc-inicio')&&$('pc-inicio').value)body[FLD.col.inicio]=$('pc-inicio').value+'T12:00:00Z';
   if(FLD.col.ativo&&$('pc-ativo'))body[FLD.col.ativo]=$('pc-ativo').checked;
   await gravar('col',colId,body,'Colaborador guardado');
@@ -17773,6 +17780,18 @@ window.pesNovoLancDash=async()=>{
     ?iso(new Date(dAno,parseInt(dMes),1)):hojeISO;
   modalMov(null,{data});
 };
+/* (01/12/2026) IBAN de cada colaborador — guarda-se só ao carregar em Gravar. */
+window.pesGravarIban=async cid=>{
+  if(!FLD.col.iban)return;const el=$('pd-iban-'+cid);if(!el)return;
+  const v=el.value.replace(/\s+/g,'').toUpperCase();
+  if(v&&!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(v)){toast('Este IBAN não parece válido — confirme.','error');return;}
+  const fm=v.replace(/(.{4})/g,'$1 ').trim();
+  try{await renovarToken();await graphPatch(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${LID.col}/items/${cid}/fields`,{[FLD.col.iban]:fm});
+    const c=colPorId(cid);if(c)c[FLD.col.iban]=fm;el.value=fm;toast('IBAN guardado','success');}
+  catch(e){toast('Erro ao guardar o IBAN: '+e.message,'error');}
+};
+window.pesCopiarIban=cid=>{const el=$('pd-iban-'+cid);const v=el?el.value.trim():'';if(!v){toast('Sem IBAN','error');return;}
+  navigator.clipboard.writeText(v.replace(/\s+/g,'')).then(()=>toast('IBAN copiado','success'),()=>toast('Não consegui copiar','error'));};
 window.pesLancarAvencaDash=cid=>{
   const c=colPorId(cid);if(!c)return;
   modalForaDoEcra();
