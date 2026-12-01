@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-01.2">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-01.3">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -3362,6 +3362,9 @@ async function imobCriarEmail(){
   if(!sel.length&&!loc.length&&!confirm('Não escolheu nenhum anexo. Criar o e-mail na mesma?'))return;
   if(sel.some(a=>/documento particular autenticado/i.test(a.desc)&&!(a.paginas&&a.paginas.length))&&!confirm('Escolheu o DPA completo (com termo e documento complementar). Para a imobiliária costuma ir só o contrato — use «✂ Tirar só o contrato». Continuar com o DPA completo?'))return;
   const btn=document.getElementById('imob-btn');btn.disabled=true;const t0=btn.textContent;
+  /* (01/12/2026) A janela abre-se já, no clique: depois de esperar pelos anexos o browser bloqueava-a
+     e o e-mail ficava só nos Rascunhos. */
+  let jan=null;try{jan=window.open('about:blank','_blank');if(jan)jan.document.write('<p style="font-family:sans-serif;padding:2rem">A preparar o e-mail com os anexos… não feche esta janela.</p>');}catch(_){}
   try{
     await renovarToken();
     btn.textContent='A criar o rascunho…';
@@ -3379,10 +3382,12 @@ async function imobCriarEmail(){
         nomeA=`Contrato${partVal('p-nome')?' - '+partVal('p-nome'):''}.pdf`.replace(/[\\/:*?"<>|]/g,'');}
       await imobAnexar(msg.id,nomeA,buf);}
     for(const f of loc){btn.textContent=`A anexar ${++n}/${sel.length+loc.length}…`;await imobAnexar(msg.id,f.name,await f.arrayBuffer());}
-    window.open(msg.webLink||'https://outlook.cloud.microsoft/mail/drafts','_blank');
-    showToast('Rascunho criado no Outlook com os anexos — reveja e carregue em Enviar.','success');
+    /* abre o próprio e-mail (com os anexos) em modo de escrita */
+    const url=msg.id?`https://outlook.office.com/mail/deeplink/compose/${encodeURIComponent(msg.id)}?ItemID=${encodeURIComponent(msg.id)}&exvsurl=1`:(msg.webLink||'https://outlook.office.com/mail/drafts');
+    if(jan&&!jan.closed)jan.location.href=url;else window.open(url,'_blank');
+    showToast('E-mail aberto no Outlook com os anexos — reveja e carregue em Enviar.','success');
     IMOB.locais=[];fecharModalCodDeposito();
-  }catch(err){showToast('Erro: '+err.message,'error');}
+  }catch(err){showToast('Erro: '+err.message,'error');try{if(jan&&!jan.closed)jan.close();}catch(_){}}
   finally{btn.disabled=false;btn.textContent=t0;}
 }
 function enviarEmailDeposito(){
