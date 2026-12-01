@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-11-30.16">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-01.1">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -3074,13 +3074,30 @@ function toggleSidebar(){
   overlay.classList.toggle('show');
 }
 // ─── MODAL CÓDIGO DEPÓSITO ────────────────────────────────────────────────────
+/* (01/12/2026) A mesma janela «Partilhar código de depósito» abre também a partir do Fecho. Nesse
+   caso os dados vêm do Fecho (window._PARTILHA) e não dos campos da ficha do Registo. */
+window._PARTILHA=null;
+function partVal(id){const c=window._PARTILHA;if(c)return String((c.val||{})[id]||'').trim();return(document.getElementById(id)?.value||'').trim();}
+function partContactos(){const c=window._PARTILHA;if(c){const ct=c.contactos||{};return{telefones:(ct.telefones||[]).filter(x=>String(x.valor||'').trim()),emails:(ct.emails||[]).filter(x=>String(x.valor||'').trim())};}return recolherContactos();}
+function partMats(){const c=window._PARTILHA;if(c)return(c.mats||[]).map(m=>({tipo:m.tipo||'',artigo:m.artigo,freg:m.freg||''}));return typeof matLer==='function'?matLer():[];}
+function fechoPartilharCodigo(){
+  const e=fechoEsc();if(!e)return;const cod=String((e.proc||{}).codDeposito||'').trim();
+  if(!cod){showToast('Escreva primeiro o código do depósito (bloco 1).','error');return;}
+  const p0=(e.predios||[]).find(x=>x.ficha)||(typeof fxPredioPara==='function'&&fxPredioPara(e))||{};
+  const matsDe=x=>(x.matrizes&&x.matrizes.length?x.matrizes:(x.matriz?[x.matriz]:[])).filter(m=>m&&m.artigo);
+  let mats=matsDe(e);if(!mats.length)for(const k of FECHO.cont.ordem){const o=matsDe(FECHO.cont.esc[k]);if(o.length){mats=o;break;}}
+  window._PARTILHA={e,mats,contactos:e.contactos||{},val:{'p-codDeposito':cod,'p-nome':(e.sujeito||{}).nome||dpzCliente(FECHO.nome),'p-produto':(e.proc||{}).produto||'',
+    'p-predio':p0.ficha?(p0.ficha+(p0.fracao?'-'+p0.fracao:'')):'','p-freguesia':p0.freguesia||'','p-concelho':p0.concelho||'','p-codCRP':(e.proc||{}).codCRP||'',
+    'p-data':e.dia||dpzDiaPasta(FECHO.nome)}};
+  abrirModalCodDeposito();
+}
 function textoDeposito(cod,canal){
   /* E-mail do código de depósito. Usa o que está no painel da escritura: nome
      do cliente para a saudação, o ato, e o imóvel — assim o cliente já recebe a
      matriz, a freguesia e o concelho que vai precisar de indicar nas Finanças.
      O texto continua editável no modal antes de enviar. */
   const wa=canal==='wa';
-  const val=id=>(document.getElementById(id)?.value||'').trim();
+  const val=id=>partVal(id);
   const titulo=t=>t.toLowerCase().replace(/(^|[\s-])(\p{L})/gu,(m,a,b)=>a+b.toUpperCase())
     .replace(/ (De|Da|Do|Das|Dos|E) /g,m=>m.toLowerCase());
   const nome=val('p-nome');
@@ -3090,7 +3107,7 @@ function textoDeposito(cod,canal){
   const ato=ATOS[val('p-produto').toUpperCase()]||'';
   const predio=val('p-predio'),freg=val('p-freguesia'),conc=val('p-concelho');
   const imovel=[predio,freg&&`freguesia de ${freg}`,conc&&`concelho de ${conc}`].filter(Boolean).join(', ');
-  const mats=(typeof matLer==='function'?matLer():[]).map(r=>({...r,freg:r.freg||freg}));
+  const mats=partMats().map(r=>({...r,freg:r.freg||freg}));
   const temMatriz=mats.length>0;
   const artTxt=r=>`${r.tipo?r.tipo+' ':''}${r.artigo}`;
   const b=t=>wa?`*${t}*`:t;
@@ -3168,11 +3185,11 @@ function textoDeposito(cod,canal){
 }
 
 function abrirModalCodDeposito(){
-  const cod=document.getElementById('p-codDeposito')?.value?.trim();
+  const cod=partVal('p-codDeposito');
   if(!cod){showToast('Preenche primeiro o código de depósito','error');return;}
-  const nome=document.getElementById('p-nome')?.value||'';
-  // Recolher contactos do painel para pré-preenchimento
-  const contactos=recolherContactos();
+  const nome=partVal('p-nome');
+  // Recolher contactos do painel (ou do Fecho) para pré-preenchimento
+  const contactos=partContactos();
   const compradorEm=contactos.emails.find(e=>e.tipo==='Comprador')||contactos.emails[0];
   const compradorTel=contactos.telefones.find(t=>t.tipo==='Comprador')||contactos.telefones[0];
   // Preencher email
@@ -3190,7 +3207,7 @@ function abrirModalCodDeposito(){
   depSetTab('email');
   document.getElementById('modal-cod-deposito').classList.add('show');
   // Enriquecer com os contactos guardados na pasta (CONTACTOS_CLIENTE.json), se existirem
-  if(typeof window.nucContactosRegisto==='function'){
+  if(!window._PARTILHA&&typeof window.nucContactosRegisto==='function'){
     window.nucContactosRegisto().then(fc=>{
       if(!fc||(!fc.emails.length&&!fc.telefones.length))return;
       const dedup=arr=>{const s=new Set();return arr.filter(x=>{const k=(x.valor||'').toLowerCase();if(!k||s.has(k))return false;s.add(k);return true;});};
@@ -3226,7 +3243,7 @@ function renderContactosNoModal(contactos){
 }
 
 function fecharModalCodDeposito(){
-  document.getElementById('modal-cod-deposito').classList.remove('show');
+  document.getElementById('modal-cod-deposito').classList.remove('show');window._PARTILHA=null;
 }
 
 function depSetTab(tab){
@@ -3263,9 +3280,9 @@ async function regFechoDaFicha(){
   return{pastaId,nome,cont,e:cont.esc[k]};
 }
 async function imobPreparar(){
-  const nome=(document.getElementById('p-nome')?.value||'').trim(),dt=document.getElementById('p-data')?.value||'';
+  const nome=partVal('p-nome'),dt=partVal('p-data');
   const dPT=dt?dt.split('-').reverse().join('/'):'';
-  const ct=recolherContactos();const ems=ct.emails.filter(x=>x.tipo==='Imobiliária');
+  const ct=partContactos();const ems=ct.emails.filter(x=>x.tipo==='Imobiliária');
   const para=document.getElementById('imob-para');if(!para.value)para.value=(ems[0]||{}).valor||'';
   document.getElementById('imob-contactos').innerHTML=(ems.length?ems:ct.emails).map(x=>`<button type="button" onclick="document.getElementById('imob-para').value='${String(x.valor).replace(/'/g,'')}'" style="padding:3px 8px;border:1px solid var(--border);border-radius:5px;background:var(--surface2);font-size:10px;cursor:pointer">${escHtml(x.valor)}${x.tipo?' · '+escHtml(x.tipo):''}</button>`).join(' ')
     ||'<span style="font-size:10px;color:var(--text-faint)">Sem e-mail de imobiliária nos contactos — escreva-o acima</span>';
@@ -3273,7 +3290,7 @@ async function imobPreparar(){
   /* ⚠ texto novo — pode alterar à vontade antes de criar o e-mail */
   const co=document.getElementById('imob-corpo');if(!co.value)co.value=`Boa tarde,\n\nEnvio em anexo o contrato${dPT?' celebrado em '+dPT:''}${nome?', referente a '+nome:''}, e a cópia dos cheques de pagamento.\n\nCom os melhores cumprimentos,\nLiliana Burrica Cardoso\nSolicitadora`;
   const box=document.getElementById('imob-anexos');box.innerHTML='A procurar os documentos do Fecho…';IMOB={anexos:[],locais:IMOB.locais||[]};
-  try{const f=await regFechoDaFicha();
+  try{const f=window._PARTILHA?{cont:true,e:window._PARTILHA.e}:await regFechoDaFicha();
     const docs=((f&&f.e&&f.e.docs)||[]).filter(x=>x.fileId);
     IMOB.anexos=docs.map(x=>({id:x.fileId,nome:x.ficheiro||(x.desc+'.pdf'),desc:x.desc||'',
       sel:x.fixo!=='dpa'&&/cheque|contrato/i.test((x.desc||'')+' '+(x.ficheiro||''))}));
@@ -4324,6 +4341,7 @@ function fechoBlocoDeposito(e,eu){
     </div>
     <div style="display:flex;gap:.4rem;margin-top:.8rem;border-top:1px solid var(--border);padding-top:.6rem;flex-wrap:wrap">
       <button class="btn btn-sm" onclick="dpzDescarregarTudo()">⬇ Descarregar ${dpzMulti()?'os documentos desta escritura':'a pasta DPA'} (.zip)</button>
+      <button class="btn btn-sm" onclick="fechoPartilharCodigo()" title="E-mail / WhatsApp ao cliente com o código, e e-mail à imobiliária com o contrato e os cheques">✉ Enviar código ao cliente / imobiliária</button>
       ${eu?`<button class="btn btn-sm" onclick="dpzMarcarDepositado()">✅ Marcar digitalizados como depositados</button>
       <button class="btn btn-primary btn-sm" onclick="dpzEmail()">✉ Enviar para pagamento</button>`:''}
     </div></div>`;
