@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-02.8">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-02.9">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -4273,10 +4273,10 @@ function fxNormEsc(e){if(!e)return;
   (e.regs||[]).forEach(r=>(r.atos||[]).forEach(a=>{if(a.valor)a.valor=fxNormValor(a.valor);(a.cancs||[]).forEach(c=>{if(c.valor)c.valor=fxNormValor(c.valor);});
     (a.sujeitos||[]).forEach(su=>{if(su.nif)su.nif=fxNormNif(su.nif);if(su.nifConjuge)su.nifConjuge=fxNormNif(su.nifConjuge);});}));
 }
-function dpzCampo(rot,path,ph){
-  const v=fxNormPath(path,dpzGet(path)||'');
+function dpzCampo(rot,path,ph,obrig){
+  const v=fxNormPath(path,dpzGet(path)||'');const ob=!!obrig,falta=ob&&!String(v).trim();
   return `<div class="fx-l"><span class="fx-r">${rot}</span>
-    <input class="form-input fx-i" value="${dpzEsc(v)}" placeholder="${dpzEsc(ph||'')}" oninput="dpzSet('${path}',this.value)" onchange="const n=fxNormPath('${path}',this.value);if(n!==this.value){this.value=n;dpzSet('${path}',n);}">
+    <input class="form-input fx-i${falta?' fxr-falta':''}" value="${dpzEsc(v)}" placeholder="${dpzEsc(falta?'falta preencher':(ph||''))}" oninput="dpzSet('${path}',this.value)${ob?";this.classList.toggle('fxr-falta',!this.value.trim())":''}" onchange="const n=fxNormPath('${path}',this.value);if(n!==this.value){this.value=n;dpzSet('${path}',n);}">
     <button class="btn btn-sm fx-c" onclick="dpzCopiar(fxNormPath('${path}',dpzGet('${path}')),this)">Copiar</button></div>`;
 }
 function dpzMulti(){return FECHO.cont.ordem.length>1;}
@@ -4338,7 +4338,7 @@ function fechoRender(msg){
   /* As escrituras da pasta aparecem nos blocos 1 e 2; o «+» de qualquer um junta mais uma
      (mais um depósito = mais uma linha no Registo de escrituras). */
   const chips=(mais,rot)=>`<span style="display:inline-flex;gap:.35rem;flex-wrap:wrap;font-weight:400" onclick="event.stopPropagation()">${c.ordem.map(k=>{const x=c.esc[k];const s1=dpzEstado({v:2,esc:{a:x}},FECHO.nome);
-      return `<button class="fx-tab${k===FECHO.k?' on':''}" onclick="fechoTab('${k}')"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;${(DPZ_COR[s1]||'').replace(/color:[^;]+/,'')};border:1px solid #bbb"></span>${dpzEsc(x.label)}${x.proc&&x.proc.entidade?` · ${dpzEsc(x.proc.entidade)}`:''}</button>`;}).join('')}
+      return `<button class="fx-tab${k===FECHO.k?' on':''}" onclick="fechoTab('${k}')"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;${(DPZ_COR[s1]||'').replace(/color:[^;]+/,'')};border:1px solid #bbb"></span>${dpzEsc(x.label)}${x.proc&&x.proc.entidade?` · ${dpzEsc(x.proc.entidade)}`:''}${c.ordem.length>1&&fxFaltasEsc(x).length?`<span style="color:#DC2626;margin-left:4px" title="Falta: ${dpzEsc(fxFaltasEsc(x).join(', '))}">●</span>`:''}</button>`;}).join('')}
       <button class="btn btn-sm fx-c" title="${rot}" onclick="fechoNovaEscritura()">${mais}</button>
       <button class="btn btn-sm fx-c" style="color:var(--text-muted)" title="Mudar o nome desta escritura" onclick="fechoRenomear()">✏️</button>
       ${c.ordem.length>1?`<button class="btn btn-sm fx-c" style="color:var(--red)" title="Tirar esta escritura (a selecionada) desta pasta" onclick="fechoRemoverEscritura()">✕ Tirar</button>`:''}</span>`;
@@ -4430,10 +4430,18 @@ async function fechoTab(k){
   FECHO.k=k;fechoRender();
 }
 function fechoNovaEscritura(){if(FECHO.regSujo&&!confirm('A ficha do Registo desta escritura tem alterações por gravar. Continuar sem gravar?'))return;FECHO.regSujo=false;const t=prompt('Nome da escritura (ex.: Mútuo obras):');if(!t)return;
-  const k='e'+Date.now().toString(36);FECHO.cont.esc[k]=dpzNovaEsc(t.trim(),'',dpzDiaPasta(FECHO.nome));FECHO.cont.esc[k].labelManual=true;FECHO.cont.esc[k].sujeito={nome:dpzCliente(FECHO.nome)};fxCopiarDados(FECHO.cont.esc[k],fechoEsc()||FECHO.cont.esc[FECHO.cont.ordem[0]]);FECHO.cont.ordem.push(k);FECHO.k=k;FECHO.sujo=true;fechoRender();}
+  const k='e'+Date.now().toString(36);FECHO.cont.esc[k]=dpzNovaEsc(t.trim(),'',dpzDiaPasta(FECHO.nome));FECHO.cont.esc[k].labelManual=true;FECHO.cont.esc[k].sujeito={nome:dpzCliente(FECHO.nome)};fxCopiarDados(FECHO.cont.esc[k],fechoEsc()||FECHO.cont.esc[FECHO.cont.ordem[0]]);FECHO.cont.ordem.push(k);FECHO.k=k;FECHO.sujo=true;FECHO.abertos[1]=true;fechoRender();
+  showToast('Cliente, prédios, matrizes e contactos passaram para esta escritura. Preencha o que está a vermelho e Grave — cria as linhas no Registo de escrituras com números seguidos.','success');}
 /* (02/12/2026) Mais uma escritura na mesma pasta: leva os dados comuns da outra (cliente, prédios,
    matrizes, contactos, entidade, código da certidão predial, finalidade, pagamento). Só preenche o que
    está vazio. Não leva o que é de cada escritura: produto, n.º de processo, código de depósito, valores. */
+/* (02/12/2026) O que é de cada escritura e fica a vermelho até se preencher: produto; n.º de processo (CGD);
+   mútuo e hipoteca quando o produto tem financiamento. O preço não é obrigatório. */
+function fxTemMutuo(e){return/MH|TOIC|M[ÚU]TUO|HIPOT/i.test(String((e.proc||{}).produto||''));}
+function fxFaltasEsc(e){const p=e.proc||{},a=e.ato||{},v=x=>!String(x||'').trim(),f=[];
+  if(v(p.produto))f.push('produto');if(p.entidade==='CGD'&&v(p.numProcesso))f.push('n.º de processo');
+  if(fxTemMutuo(e)){if(v(a.mutuo))f.push('valor do mútuo');if(v(a.hipoteca))f.push('valor da hipoteca');}
+  return f;}
 function fxCopiarDados(d,o){if(!d||!o||d===o)return 0;let n=0;const cp=x=>JSON.parse(JSON.stringify(x));const vz=v=>v==null||String(v).trim()==='';
   d.sujeito=d.sujeito||{};Object.keys(o.sujeito||{}).forEach(k=>{if(vz(d.sujeito[k])&&!vz(o.sujeito[k])){d.sujeito[k]=cp(o.sujeito[k]);n++;}});
   if(!(d.predios||[]).some(p=>p.ficha)&&(o.predios||[]).some(p=>p.ficha)){d.predios=cp(o.predios);n++;}
@@ -4482,15 +4490,15 @@ function fechoBlocoDeposito(e,eu){
       <div class="cond-block-title" style="margin-top:.6rem">Processo</div>
       <div class="fx-l"><span class="fx-r">Entidade</span>
         <select class="form-select" style="padding:4px 8px;font-size:12.5px" onchange="dpzSet('proc.entidade',this.value);fechoRender()"><option value="">—</option>${['CGD','Particular'].map(o=>`<option${(e.proc||{}).entidade===o?' selected':''}>${o}</option>`).join('')}</select></div>
-      ${dpzCampo('Produto','proc.produto','CVMH, TOIC, MH, LEASING, CV…')}
-      ${dpzCampo('N.º de processo','proc.numProcesso','escreve à mão')}
+      ${dpzCampo('Produto','proc.produto','CVMH, TOIC, MH, LEASING, CV…',true)}
+      ${dpzCampo('N.º de processo','proc.numProcesso','escreve à mão',(e.proc||{}).entidade==='CGD')}
       ${dpzCampo('Código da certidão predial','proc.codCRP')}
       ${dpzCampo('Código do depósito','proc.codDeposito','depois de submeter')}
       ${fechoCodRels(e)}
      </div>
      <div>
       <div class="cond-block-title" style="margin-top:.2rem">Detalhes do ato</div>
-      ${dpzCampo('Preço (€)','ato.preco')}${dpzCampo('Valor do mútuo (€)','ato.mutuo')}${dpzCampo('Valor da hipoteca (€)','ato.hipoteca','montante máximo assegurado')}
+      ${dpzCampo('Preço (€)','ato.preco')}${dpzCampo('Valor do mútuo (€)','ato.mutuo','',fxTemMutuo(e))}${dpzCampo('Valor da hipoteca (€)','ato.hipoteca','montante máximo assegurado',fxTemMutuo(e))}
       <div class="cond-block-title" style="margin-top:.6rem">Sujeito do ato</div>
       ${dpzCampo('Nome / firma','sujeito.nome',dpzCliente(FECHO.nome))}${dpzCampo('NIF / NIPC','sujeito.nif')}
      </div></div>
@@ -5006,7 +5014,7 @@ async function fxEspelharParaRegisto(){
     if(n){await etqDadoGravar('ESCRITURAS',FECHO.pastaId,FECHO.nome,'deposito',c);FECHO.base=JSON.parse(JSON.stringify(c));
       await fxRegistosCarregados();showToast(n===1?'Escritura posta no Registo de escrituras.':`${n} escrituras postas no Registo de escrituras.`,'success');}}
   /* n.º de arquivo das linhas que ainda não o têm (as criadas aqui, e as criadas antes desta versão) */
-  if(window.numOrdemAtribuir)for(const k of c.ordem){const e=c.esc[k];if(e.registoId)await window.numOrdemAtribuir(e.registoId);}
+  if(window.numOrdemAtribuir)for(const k of c.ordem){const e=c.esc[k];if(e.registoId)await window.numOrdemAtribuir(e.registoId,c.ordem.map(x=>String(c.esc[x].registoId||'')).filter(x=>x&&x!==String(e.registoId)));}
   for(const k of c.ordem){const e=c.esc[k];if(!e.registoId)continue;
     let it=(todosRegistosReg||[]).find(i=>String(i.id)===String(e.registoId));
     if(!it){try{const r=await graphGet(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${listaId}/items/${e.registoId}?$expand=fields`);it={id:r.id,...r.fields};}catch(_){continue;}}
@@ -19780,14 +19788,19 @@ async function atribuirANova(){
 
 /* (30/11/2026) Linhas criadas pelo Fecho (sem passar pela ficha): recebem também o n.º de arquivo.
    Só se a linha ainda não tiver número — nunca se altera um número já dado. */
-window.numOrdemAtribuir=async function(id){
+window.numOrdemAtribuir=async function(id,irmas){
   try{id=String(id||'');if(!id)return;
     const lista=(typeof todosRegistosReg!=='undefined'?todosRegistosReg:[]);
     let i=lista.find(x=>String(x.id)===id);
     if(!i||!(COL in i)){registosCarregados=false;await carregarRegistos();i=(todosRegistosReg||[]).find(x=>String(x.id)===id);}
     if(!i||!(COL in i))return;                  // campo por ler: não arrisca
     if(numDe(i))return;
-    await gravarNumero(i.id,fmt(maiorNumero()+1));
+    /* (02/12/2026) Outra escritura da mesma pasta já numerada: fica com o número a seguir, se estiver livre
+       (para os contratos do mesmo cliente ficarem seguidos no arquivo). Senão, o seguinte da sequência. */
+    const L=todosRegistosReg||[];let n=maiorNumero()+1;
+    const ns=(irmas||[]).map(x=>numDe(L.find(y=>String(y.id)===String(x)))).filter(Boolean);
+    if(ns.length){const q=Math.max(...ns)+1;if(!L.some(y=>numDe(y)===q))n=q;}
+    await gravarNumero(i.id,fmt(n));
   }catch(e){console.warn('Num_Ordem:',e.message);}
 };
 /* ── O CAMPO TEM DE VIR DO SHAREPOINT ──
