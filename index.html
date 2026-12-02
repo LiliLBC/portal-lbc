@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-02.5">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-02.6">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -4299,6 +4299,7 @@ function fechoRender(msg){
   if(!document.getElementById('fecho-css')){document.head.insertAdjacentHTML('beforeend',`<style id="fecho-css">
     #fecho{position:fixed;inset:0;z-index:250;background:var(--bg,#f7f6f3);overflow:auto}
     #fecho .fx-w{max-width:1100px;margin:0 auto;padding:1rem 1.2rem 3rem}
+    #fecho .fxr-falta{border-color:#DC2626!important;background:#FEF2F2!important}
     #fecho .fx-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:.8rem 1rem;margin:.7rem 0}
     #fecho .fx-h{font-weight:700;font-size:13.5px;display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;cursor:pointer;user-select:none}
     #fecho .fx-n{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--accent,#7C6FAE);color:#fff;font-size:11.5px}
@@ -4746,9 +4747,11 @@ async function dpzGravarJa(silencio){
         if(!sAnt||sAnt._fonte==='gerador')await etqDadoGravar('ESCRITURAS',FECHO.pastaId,FECHO.nome,'sintese',{...e.sintese,predio:fechoPredioSint(e)});}}
     FECHO.sujo=false;
     try{await fxEspelharParaRegisto();}catch(err){console.warn('[Fecho→Registo]',err);showToast('Fecho gravado, mas não passou para o Registo de escrituras: '+err.message,'error');}
-    if(FECHO_REGISTOS_V2){try{await fxrSincronizar();}catch(err){console.warn('[Fecho] registos:',err);showToast('Fecho gravado, mas os registos não passaram: '+err.message,'error');}}
+    let regErro=false;
+    if(FECHO_REGISTOS_V2){try{await fxrSincronizar();}catch(err){regErro=true;console.warn('[Fecho] registos:',err);
+      showToast(err.fxrFaltas?'Fecho gravado, mas o registo NÃO foi para o Registo de escrituras — faltam valores: '+err.message:'Fecho gravado, mas os registos não passaram: '+err.message,'error');}}
     else{try{await fechoPedidosSincronizar();}catch(err){console.warn('[Fecho] pedidos:',err);}}
-    if(!silencio)showToast('Gravado.','success');
+    if(!silencio&&!regErro)showToast('Gravado.','success');
     try{if(window.opener&&window.opener.dpzPintarBotoes){window.opener.etqRecarregar&&await window.opener.etqRecarregar();window.opener.dpzPintarBotoes();}}catch(_){}
   }catch(e){showToast('Não consegui gravar: '+e.message,'error');}
 }
@@ -5149,6 +5152,31 @@ async function regIntegrarContactos(){
    Registo de escrituras (⟳ Sincronizar código), como sempre. Pedido já submetido: só leitura. */
 const FECHO_REGISTOS_V2=true;
 const FXR_FACTOS=['Aquisição Definitiva','Hipoteca Voluntária Definitiva','Cancelamento','Propriedade Horizontal','Usufruto','Penhora','Outro'];
+/* (02/12/2026) Isenção do registo — as mesmas opções do mapa do Portal Registos (que não se mexe). */
+const FXR_ISEN=['Primeira aquisição e hipoteca para garantia de mútuo da primeira aquisição - Sujeitos com idade igual ou inferior a 35 anos','Redução de ½ referente à primeira Aquisição e Hipoteca - Sujeitos com idade igual ou inferior a 35 anos'];
+const fxrJovem=r=>r.isencao==='outras'&&/35 anos/.test(r.isencaoTipo||'');
+const fxrTemCanc=r=>(r.atos||[]).some(a=>/cancel/i.test(a.facto)||a.cancelamentos);
+const fxrVazio=v=>v==null||String(v).trim()==='';
+/* O que falta para o registo poder ir para o Registo de escrituras (sem isto não se grava o pedido). */
+function fxrFaltas(r){const f=[];
+  if(!(r.atos||[]).length)return f;
+  (r.atos||[]).forEach((a,ai)=>{const nome=(a.facto||'').trim()||`ato ${ai+1}`;
+    if(!(a.facto||'').trim())f.push(`ato ${ai+1}: falta o facto a registar`);
+    if(/cancel/i.test(a.facto)||a.cancelamentos){
+      if(!(a.cancs||[]).length)f.push(`${nome}: falta a AP a cancelar`);
+      (a.cancs||[]).forEach((x,ci)=>{const q=(a.cancs.length>1?` (${ci+1}.ª)`:'');
+        if(fxrVazio(x.ap))f.push(`${nome}${q}: falta o n.º da AP`);
+        if(fxrVazio(x.valor))f.push(`${nome}${q}: falta o valor`);});
+    }else if(fxrVazio(a.valor))f.push(`${nome}: falta o valor`);});
+  if(r.isencao==='outras'&&!r.isencaoTipo)f.push('isenção: escolha qual');
+  if(r.isencao==='outras'&&r.isencaoTipo==='outra'&&fxrVazio(r.isencaoOutra))f.push('isenção: escreva qual');
+  return f;}
+/* Isenção jovem + cancelamentos = dois pedidos no Predial Online: os cancelamentos passam para um registo à parte. */
+function fxrSepararCanc(ri){const e=fxrDono(fechoEsc()),regs=e.regs,r=regs[ri];
+  const canc=(r.atos||[]).filter(a=>/cancel/i.test(a.facto)||a.cancelamentos);if(!canc.length)return;
+  r.atos=r.atos.filter(a=>!canc.includes(a));
+  regs.splice(ri+1,0,{uid:fxrId(),titulo:'Cancelamentos',pedidoId:null,codDPA:r.codDPA||'',predios:JSON.parse(JSON.stringify(r.predios||[])),atos:canc,isencao:'nao',isencaoTipo:'',isencaoOutra:''});
+  FECHO.sujo=true;fechoRender();showToast('Cancelamentos passados para um registo à parte (sem isenção).','success');}
 const FXR_EST=['Solteiro(a)','Casado(a)','Divorciado(a)','Viúvo(a)','Separado(a) judicialmente'];
 const FXR_REG=['Comunhão de adquiridos','Comunhão geral','Separação de bens'];
 const fxrId=()=>Math.random().toString(36).slice(2,9);
@@ -5213,7 +5241,7 @@ async function fxrCarregar(){
       meus.forEach(p=>{let m={};try{m=JSON.parse(p.AtosJSON||'{}');}catch(_){}
         let r=regs.find(x=>String(x.pedidoId||'')===p.id);
         if(!r){const vazio=regs.find(x=>!x.pedidoId&&!(x.atos||[]).length);if(vazio)r=vazio;else{r={uid:fxrId()};regs.push(r);}r.pedidoId=p.id;}
-        Object.assign(r,{titulo:p.Title||r.titulo||'Registo',codDPA:m.codDPA||'',docs:m.docs||[],predios:m.predios||[],atos:m.atos||[],estado:p.EstadoPedido||'',_porLer:false});});
+        Object.assign(r,{titulo:p.Title||r.titulo||'Registo',codDPA:m.codDPA||'',docs:m.docs||[],predios:m.predios||[],atos:m.atos||[],isencao:m.isencao||'nao',isencaoTipo:m.isencaoTipo||'',isencaoOutra:m.isencaoOutra||'',estado:p.EstadoPedido||'',_porLer:false});});
       /* pedidos apagados no Registo de escrituras */
       e.regs=regs.filter(r=>!r.pedidoId||meus.some(p=>p.id===String(r.pedidoId))||r._porLer);
       if(!e.regs.length)e.regs=[fxrNovoReg(e,0)];});
@@ -5282,6 +5310,15 @@ function fxrNovoRegisto(){const e=fxrDono(fechoEsc());const regs=fxrRegs(e);regs
 function fxrApagarRegisto(ri){const e=fxrDono(fechoEsc()),r=e.regs[ri];
   if(r.pedidoId){showToast('Este registo já existe no Registo de escrituras — apague-o lá («Eliminar»), para não ficar o pedido perdido.','error');return;}
   if(!confirm(`Tirar «${r.titulo}»?`))return;e.regs.splice(ri,1);FECHO.sujo=true;fechoRender();}
+function fxrIsencaoHTML(r,ri,sub){const E=dpzEsc,ro=sub?'disabled':'',is=r.isencao==='outras';
+  const rad=(v,t)=>`<label style="display:inline-flex;gap:.3rem;align-items:center;margin-right:.9rem;font-size:12.5px"><input type="radio" name="fxr-isen-${ri}" ${ro} ${(r.isencao||'nao')===v?'checked':''} onchange="fxrSet(${ri},'isencao','${v}');if('${v}'==='nao'){fxrSet(${ri},'isencaoTipo','');fxrSet(${ri},'isencaoOutra','');}fechoRender()">${t}</label>`;
+  const tipo=is?`<select class="form-select" style="padding:3px 5px;font-size:12px;margin-top:.3rem;width:100%" ${ro} onchange="fxrSet(${ri},'isencaoTipo',this.value);if(this.value!=='outra')fxrSet(${ri},'isencaoOutra','');fechoRender()">
+      <option value="">-- Escolha --</option>${FXR_ISEN.map(o=>`<option${o===r.isencaoTipo?' selected':''}>${E(o)}</option>`).join('')}<option value="outra"${r.isencaoTipo==='outra'?' selected':''}>Outra (escrever)</option></select>
+    ${r.isencaoTipo==='outra'?`<input class="form-input" style="padding:3px 6px;font-size:12px;margin-top:.3rem;width:100%" value="${E(r.isencaoOutra||'')}" placeholder="escreva a isenção tal como consta no portal" ${ro} oninput="fxrSet(${ri},'isencaoOutra',this.value)">`:''}`:'';
+  const aviso=fxrJovem(r)&&fxrTemCanc(r)?`<div style="font-size:12px;background:#FEF3C7;color:#92400E;border-radius:6px;padding:.35rem .55rem;margin-top:.35rem">Isenção jovem + cancelamentos → fazer <b>DOIS pedidos</b> de registo no Predial Online (1: aquisição e hipoteca; 2: cancelamentos).
+      ${sub?'':`<button class="btn btn-sm" style="margin-left:.4rem;font-size:11px" onclick="fxrSepararCanc(${ri})">Passar os cancelamentos para outro registo</button>`}</div>`:'';
+  return`<div style="font-size:10.5px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin:.55rem 0 .2rem">Isenção</div>
+    <div>${rad('nao','Não enquadrado')}${rad('outras','Outras Isenções e Reduções')}</div>${tipo}${aviso}`;}
 function fxrBloco(e0){
   const c=FECHO.cont,e=fxrDono(e0),regs=fxrRegs(e),E=dpzEsc,lig=fxrLigadas();
   const nomes=c.ordem.map(k=>c.esc[k].label||'Escritura');
@@ -5308,13 +5345,13 @@ function fxrBloco(e0){
           ${cas?inp(s.nifConjuge,`${ro} oninput="${P}'${S}.nifConjuge',this.value.replace(/\\D/g,''))"`,'','NIF cônjuge'):'<span></span>'}
           ${sub?'':`<button class="btn btn-sm" style="padding:1px 5px;color:var(--red)" onclick="fxrDel(${ri},'${A}.sujeitos',${si})">×</button>`}</div>`;}).join('');
       const cancs=canc?(a.cancs||[]).map((x,ci)=>{const C=`${A}.cancs.${ci}`;return`<div style="display:grid;grid-template-columns:90px 130px 1fr 100px 24px;gap:.3rem;margin-bottom:.22rem">
-          ${inp(x.ap,`${ro} oninput="${P}'${C}.ap',this.value)"`,'','AP n.º')}${inp(x.data,`${ro} onchange="${P}'${C}.data',this.value)"`,'','','date')}
-          ${inp(x.facto,`${ro} oninput="${P}'${C}.facto',this.value)"`,'','O que se cancela (hipoteca, penhora, usufruto…)')}${inp(x.valor,`${ro} oninput="${P}'${C}.valor',this.value)" onchange="this.value=fxNormValor(this.value);${P}'${C}.valor',this.value)"`,'','Valor €')}
+          ${inp(x.ap,`${ro} oninput="${P}'${C}.ap',this.value);this.classList.toggle('fxr-falta',!this.value.trim())"`,'','AP n.º').replace('class="form-input"',`class="form-input${!sub&&fxrVazio(x.ap)?' fxr-falta':''}"`)}${inp(x.data,`${ro} onchange="${P}'${C}.data',this.value)"`,'','','date')}
+          ${inp(x.facto,`${ro} oninput="${P}'${C}.facto',this.value)"`,'','O que se cancela (hipoteca, penhora, usufruto…)')}${inp(x.valor,`${ro} oninput="${P}'${C}.valor',this.value);this.classList.toggle('fxr-falta',!this.value.trim())" onchange="this.value=fxNormValor(this.value);${P}'${C}.valor',this.value)"`,'','Valor €').replace('class="form-input"',`class="form-input${!sub&&fxrVazio(x.valor)?' fxr-falta':''}"`)}
           ${sub?'':`<button class="btn btn-sm" style="padding:1px 5px;color:var(--red)" onclick="fxrDel(${ri},'${A}.cancs',${ci})">×</button>`}</div>`;}).join(''):'';
       return`<div style="border:1px solid var(--border);border-radius:8px;padding:.45rem .6rem;margin:.35rem 0;background:var(--surface)">
         <div style="display:grid;grid-template-columns:1fr 120px 24px;gap:.35rem;align-items:center">
           <input class="form-input" list="fxr-factos" style="padding:3px 6px;font-size:12.5px;font-weight:600" value="${E(a.facto||'')}" placeholder="Facto a registar — escreva livremente (ex.: Aquisição Definitiva)" ${ro} onchange="${P}'${A}.facto',this.value,true);${P}'${A}.cancelamentos',/cancel/i.test(this.value),true)">
-          ${inp(a.valor,`${ro} oninput="${P}'${A}.valor',this.value)" onchange="this.value=fxNormValor(this.value);${P}'${A}.valor',this.value)"`,'','Valor €')}
+          ${canc?'<span style="font-size:10.5px;color:var(--text-faint);text-align:center">valor nas AP ↓</span>':inp(a.valor,`${ro} oninput="${P}'${A}.valor',this.value);this.classList.toggle('fxr-falta',!this.value.trim())" onchange="this.value=fxNormValor(this.value);${P}'${A}.valor',this.value)"`,'','Valor €').replace('class="form-input"',`class="form-input${!sub&&fxrVazio(a.valor)?' fxr-falta':''}"`)}
           ${sub?'':`<button class="btn btn-sm" style="padding:1px 5px;color:var(--red)" title="Tirar este ato" onclick="fxrDel(${ri},'atos',${ai})">×</button>`}</div>
         ${canc?lbl('Inscrições a cancelar — AP, data, o que se cancela e valor')+(cancs||'<div style="font-size:11.5px;color:var(--text-faint)">Nenhuma.</div>')+(sub?'':`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="fxrAdd(${ri},'${A}.cancs',{id:fxrId(),ap:'',data:'',facto:'hipoteca',valor:''})">+ AP a cancelar</button>`):''}
         ${lbl('Sujeitos')}${suj||'<div style="font-size:11.5px;color:var(--text-faint)">Nenhum.</div>'}
@@ -5334,6 +5371,8 @@ function fxrBloco(e0){
       ${lbl('Prédios')}${pred||'<div style="font-size:11.5px;color:var(--text-faint)">Nenhum.</div>'}
       ${sub?'':`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="fxrAdd(${ri},'predios',{id:fxrId(),concelho:'',freguesia:'',numero:'',fracao:false,letra:''})">+ prédio</button>`}
       ${lbl('Atos a registar')}${atos||'<div style="font-size:11.5px;color:var(--text-faint)">Ainda sem atos.</div>'}
+      ${fxrIsencaoHTML(r,ri,sub)}
+      ${!sub&&r._faltas&&r._faltas.length&&fxrFaltas(r).length?`<div style="font-size:12px;background:#FEE2E2;color:#991B1B;border-radius:6px;padding:.35rem .55rem;margin-top:.35rem"><b>Não foi gravado no Registo de escrituras</b> — falta: ${E(fxrFaltas(r).join(' · '))}</div>`:''}
       <div style="display:flex;justify-content:flex-end;align-items:center;gap:.5rem;margin:.4rem 0 .2rem;font-size:13px"><span style="color:var(--text-muted)">Total do registo</span><b id="fxr-tot-${ri}" style="font-family:'DM Mono',monospace">${fxrEur(fxrTotal(r))}</b></div>
       ${sub?'':`<div style="display:flex;gap:.35rem;flex-wrap:wrap;margin-top:.3rem">${[['Aquisição Definitiva','+ Aquisição'],['Hipoteca Voluntária Definitiva','+ Hipoteca'],['Cancelamento','+ Cancelamento de hipoteca'],['CancelOutro','+ Cancelamento (outro, em branco)'],['Outro','+ Outro registo (em branco)']].map(([f,t])=>`<button class="btn btn-sm" style="font-size:11px" onclick="fxrNovoAto(${ri},'${f}')">${t}</button>`).join('')}</div>`}
     </div>`;}).join('');
@@ -5344,13 +5383,15 @@ function fxrBloco(e0){
 /* Gravar: cria/atualiza os pedidos (RegistoPedidos) desta pasta. */
 async function fxrSincronizar(){
   if(!FECHO_REGISTOS_V2)return 0;
-  const c=FECHO.cont;let L=null,criados=0;
+  const c=FECHO.cont;let L=null,criados=0;const faltas=[];
   const lig=fxrLigadas();
   for(const k of c.ordem){const e=c.esc[k];if(!e.regs||!e.registoId)continue;if(lig&&k!==c.ordem[0])continue;
     const escs=fxrEscsDe(e);
     for(const [ri,r] of e.regs.entries()){
       if(r.estado==='Submetido'||r._porLer)continue;
       if(!r.pedidoId&&!(r.atos||[]).length)continue;
+      /* (02/12/2026) sem os valores (e a isenção escolhida) não vai para o Registo de escrituras */
+      r._faltas=fxrFaltas(r);if(r._faltas.length){faltas.push(`${r.titulo||'Registo '+(ri+1)}: ${r._faltas.join(', ')}`);continue;}
       L=L||await fechoListaPed();
       let ant={},f0={};
       if(r.pedidoId){try{const it=await graphGet(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items/${r.pedidoId}?$expand=fields`);f0=it.fields||{};ant=JSON.parse(f0.AtosJSON||'{}');}catch(_){ant={};}
@@ -5359,7 +5400,9 @@ async function fxrSincronizar(){
       /* escrituras ligadas: «Processo X e Processo Y» no pedido de pagamento dos registos */
       const procs=escs.map(x=>String((x.proc||{}).numProcesso||'').trim()).filter(Boolean);
       const m=Object.assign({},ant,{dataDoc:ant.dataDoc||e.dia||dpzDiaPasta(FECHO.nome),tipoEsc:(e.proc||{}).entidade==='CGD'?'CGD':'Particular',ref:FECHO.nome,
-        processo:procs.length?procs.join(' e Processo # '):(ant.processo||''),cliente:(e.sujeito||{}).nome||dpzCliente(FECHO.nome),codDPA:cod,predios:r.predios||[],atos:r.atos||[]});
+        processo:procs.length?procs.join(' e Processo # '):(ant.processo||''),cliente:(e.sujeito||{}).nome||dpzCliente(FECHO.nome),codDPA:cod,predios:r.predios||[],atos:r.atos||[],
+        isencao:r.isencao||'nao',isencaoTipo:r.isencao==='outras'?(r.isencaoTipo||''):'',isencaoOutra:r.isencao==='outras'&&r.isencaoTipo==='outra'?(r.isencaoOutra||''):''});
+      const regime=m.isencao==='outras'?'Isento':'Normal';
       if(Array.isArray(r.docs))m.docs=r.docs.filter(d=>String(d.codigo||'').trim()).map(d=>({id:d.id||fxrId(),codigo:String(d.codigo).trim(),descricao:d.descricao||''}));
       if(!m.docs)m.docs=[];
       /* os códigos de depósito das outras escrituras ligadas entram como documentos do pedido */
@@ -5370,15 +5413,16 @@ async function fxrSincronizar(){
       const tot=fxrTotal(m);m.totalAtos=tot;const valPed=fxrNum(m.mbVal)||tot;
       if(!r.pedidoId){
         const n=await graphPost(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items`,{fields:{Title:r.titulo||`Registo ${ri+1}`,EscrituraId:parseInt(e.registoId)||0,
-          Cliente:m.cliente,Regime:'Normal',EstadoPedido:'Por submeter',CodigosUsar:cods,ValorPedido:valPed,AtosJSON:JSON.stringify(m)}});
+          Cliente:m.cliente,Regime:regime,EstadoPedido:'Por submeter',CodigosUsar:cods,ValorPedido:valPed,AtosJSON:JSON.stringify(m)}});
         if(n&&n.id){r.pedidoId=String(n.id);criados++;}
-      }else if(JSON.stringify({a:ant.atos,p:ant.predios,c:ant.codDPA||'',d:ant.docs||[],pr:ant.processo||''})!==JSON.stringify({a:m.atos,p:m.predios,c:m.codDPA||'',d:m.docs,pr:m.processo||''})||(f0.Title||'')!==(r.titulo||'')){
-        await graphPatch(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items/${r.pedidoId}/fields`,{Title:r.titulo||f0.Title,AtosJSON:JSON.stringify(m),CodigosUsar:cods,ValorPedido:valPed,EscrituraId:parseInt(e.registoId)||0});
+      }else if(JSON.stringify({a:ant.atos,p:ant.predios,c:ant.codDPA||'',d:ant.docs||[],pr:ant.processo||'',i:[ant.isencao||'nao',ant.isencaoTipo||'',ant.isencaoOutra||'']})!==JSON.stringify({a:m.atos,p:m.predios,c:m.codDPA||'',d:m.docs,pr:m.processo||'',i:[m.isencao,m.isencaoTipo,m.isencaoOutra]})||(f0.Title||'')!==(r.titulo||'')||(f0.Regime||'Normal')!==regime){
+        await graphPatch(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items/${r.pedidoId}/fields`,{Title:r.titulo||f0.Title,AtosJSON:JSON.stringify(m),CodigosUsar:cods,ValorPedido:valPed,Regime:regime,EscrituraId:parseInt(e.registoId)||0});
       }
       r.codDPA=r.codDPA||'';
     }}
   if(criados){await etqDadoGravar('ESCRITURAS',FECHO.pastaId,FECHO.nome,'deposito',c);FECHO.base=JSON.parse(JSON.stringify(c));
     showToast(criados===1?'Registo criado no Registo de escrituras.':`${criados} registos criados no Registo de escrituras.`,'success');}
+  if(faltas.length){fechoRender();const er=new Error(faltas.join(' | '));er.fxrFaltas=true;throw er;}
   return criados;
 }
 
