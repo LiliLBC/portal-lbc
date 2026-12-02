@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-02.4">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-02.5">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1187,8 +1187,7 @@ tbody tr:hover td{background:#FAFAF8}
             <div class="modal-actions" style="flex-wrap:wrap">
               <button class="btn" onclick="fecharModalCodDeposito()" style="flex:1">Cancelar</button>
               <button class="btn" onclick="enviarEmailDeposito()" style="flex:1.2" title="Abre um e-mail novo no Outlook só com o texto — sem anexos nem CC">Abrir no Outlook (sem anexos)</button>
-              <button class="btn" id="dep-btn-rasc" onclick="imobCriarEmail(false,'email')" style="flex:1.2">Guardar nos Rascunhos</button>
-              <button class="btn btn-primary" id="dep-btn-env" onclick="imobCriarEmail(true,'email')" style="flex:1.4">➤ Enviar e-mail</button>
+              <button class="btn btn-primary" id="dep-btn-rasc" onclick="imobCriarEmail(false,'email')" style="flex:1.8" title="Abre o e-mail no Outlook, já com os anexos, o CC e a assinatura — reveja e carregue em Enviar lá">✉ Abrir no Outlook com anexos</button>
             </div>
           </div>
           <div id="dep-panel-whatsapp" style="display:none">
@@ -1224,8 +1223,7 @@ tbody tr:hover td{background:#FAFAF8}
             </div>
             <div class="modal-actions">
               <button class="btn" onclick="fecharModalCodDeposito()" style="flex:1">Cancelar</button>
-              <button class="btn" id="imob-btn" onclick="imobCriarEmail(false)" style="flex:1.3" title="Fica nos Rascunhos do Outlook, com a assinatura e os anexos, para editar lá e enviar">Guardar nos Rascunhos</button>
-              <button class="btn btn-primary" id="imob-btn-env" onclick="imobCriarEmail(true)" style="flex:1.5" title="Envia já, com a sua assinatura e os anexos — fica nos Itens Enviados">➤ Enviar e-mail</button>
+              <button class="btn btn-primary" id="imob-btn" onclick="imobCriarEmail(false)" style="flex:2" title="Abre o e-mail no Outlook, já com os anexos e a assinatura — reveja e carregue em Enviar lá">✉ Abrir no Outlook com anexos</button>
             </div>
           </div>
         </div>
@@ -3367,7 +3365,7 @@ async function imobContratoPaginas(a){
 async function imobAutoContrato(){
   const i=IMOB.anexos.findIndex(a=>/documento particular autenticado/i.test(a.desc));if(i<0)return;const a=IMOB.anexos[i];
   if(a.paginas&&a.paginas.length)return;a._aLer=true;imobPintar();
-  try{const pg=await imobContratoPaginas(a);a._aLer=false;
+  try{const pg=await Promise.race([imobContratoPaginas(a),new Promise((_,r)=>setTimeout(()=>r(new Error('demorou')),25000))]);a._aLer=false;
     if(pg&&pg.length){a.paginas=pg;a.sel=true;}else a._semTexto=true;}
   catch(_){a._aLer=false;a._semTexto=true;}
   imobPintar();
@@ -3442,7 +3440,7 @@ async function imobCriarEmail(enviar,origem){
   const btn=document.getElementById(doEmail?(enviar?'dep-btn-env':'dep-btn-rasc'):(enviar?'imob-btn-env':'imob-btn'));btn.disabled=true;const t0=btn.textContent;
   /* (01/12/2026) A janela abre-se já, no clique: depois de esperar pelos anexos o browser bloqueava-a
      e o e-mail ficava só nos Rascunhos. */
-  let jan=null;if(!enviar)try{jan=window.open('about:blank','_blank');if(jan)jan.document.write('<p style="font-family:sans-serif;padding:2rem">A preparar o e-mail com os anexos… não feche esta janela.</p>');}catch(_){}
+  let jan=null;if(!enviar)try{jan=window.open('about:blank','_blank');if(jan)jan.document.write('<p style="font-family:sans-serif;padding:2rem">A preparar o e-mail com os anexos… daqui a pouco abre aqui o Outlook.</p>');}catch(_){}
   try{
     await renovarToken();
     btn.textContent='A preparar…';
@@ -3469,10 +3467,11 @@ async function imobCriarEmail(enviar,origem){
       if(!sd.ok)throw new Error('o e-mail ficou nos Rascunhos mas não consegui enviá-lo (erro '+sd.status+')');
       showToast(`E-mail enviado para ${para} — está nos Itens Enviados.`,'success');IMOB.locais=[];fecharModalCodDeposito();return;
     }
-    /* o Outlook na web não abre um rascunho com anexos em modo de escrita de forma fiável: abre-se a pasta Rascunhos */
-    const url='https://outlook.office.com/mail/drafts';
+    /* (02/12/2026) Abre o próprio e-mail no Outlook (ligação que o Outlook dá para esta mensagem), para rever e carregar em Enviar lá.
+       O Outlook só aceita anexos num e-mail que já exista — por isso é criado primeiro; se se fechar sem enviar, fica nos Rascunhos. */
+    const url=msg.webLink||'https://outlook.office.com/mail/drafts';
     if(jan&&!jan.closed)jan.location.href=url;else window.open(url,'_blank');
-    showToast('E-mail guardado nos Rascunhos (é o primeiro da lista) — abra-o, reveja e carregue em Enviar.','success');
+    showToast('E-mail aberto no Outlook com os anexos — reveja e carregue em Enviar.','success');
     IMOB.locais=[];fecharModalCodDeposito();
   }catch(err){showToast('Erro: '+err.message,'error');try{if(jan&&!jan.closed)jan.close();}catch(_){}}
   finally{btn.disabled=false;btn.textContent=t0;}
