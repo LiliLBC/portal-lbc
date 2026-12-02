@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-02.2">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-02.3">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -4260,11 +4260,25 @@ function fechoEsc(){return FECHO&&FECHO.cont.esc[FECHO.k];}
 function dpzCopiar(t,el){try{navigator.clipboard.writeText(String(t||''));if(el){const o=el.textContent;el.textContent='✓';setTimeout(()=>el.textContent=o,700);}}catch(_){}}
 function dpzGet(path){return path.split('.').reduce((o,k)=>o==null?o:o[k],fechoEsc());}
 function dpzSet(path,val){const ks=path.split('.');let o=fechoEsc();ks.slice(0,-1).forEach(k=>{if(o[k]==null)o[k]={};o=o[k];});o[ks[ks.length-1]]=val;FECHO.sujo=true;fxSyncRegisto();}
+/* (02/12/2026) Valores e NIF sem pontos — como o depósito e o registo aceitam: «92000,00» e «219126658». */
+function fxNormValor(v){let t=String(v==null?'':v).replace(/[€\s]/g,'').replace(/EUR(OS)?/i,'');if(!t)return'';
+  if(t.includes('.')&&t.includes(','))t=t.replace(/\./g,'').replace(',','.');
+  else if(t.includes(','))t=t.replace(',','.');
+  else if(/^\d{1,3}(\.\d{3})+$/.test(t))t=t.replace(/\./g,'');
+  const n=parseFloat(t);return isNaN(n)?String(v):n.toFixed(2).replace('.',',');}
+function fxNormNif(v){const d=String(v==null?'':v).replace(/\D/g,'');return d||String(v||'').trim();}
+function fxNormPath(path,v){if(/^ato\.(preco|mutuo|hipoteca|valor\w*)$/i.test(path))return fxNormValor(v);if(/(^|\.)nif\w*$/i.test(path))return fxNormNif(v);return v;}
+function fxNormEsc(e){if(!e)return;
+  if(e.ato)['preco','mutuo','hipoteca'].forEach(k=>{if(e.ato[k])e.ato[k]=fxNormValor(e.ato[k]);});
+  if(e.sujeito&&e.sujeito.nif)e.sujeito.nif=fxNormNif(e.sujeito.nif);
+  (e.regs||[]).forEach(r=>(r.atos||[]).forEach(a=>{if(a.valor)a.valor=fxNormValor(a.valor);(a.cancs||[]).forEach(c=>{if(c.valor)c.valor=fxNormValor(c.valor);});
+    (a.sujeitos||[]).forEach(su=>{if(su.nif)su.nif=fxNormNif(su.nif);if(su.nifConjuge)su.nifConjuge=fxNormNif(su.nifConjuge);});}));
+}
 function dpzCampo(rot,path,ph){
-  const v=dpzGet(path)||'';
+  const v=fxNormPath(path,dpzGet(path)||'');
   return `<div class="fx-l"><span class="fx-r">${rot}</span>
-    <input class="form-input fx-i" value="${dpzEsc(v)}" placeholder="${dpzEsc(ph||'')}" oninput="dpzSet('${path}',this.value)">
-    <button class="btn btn-sm fx-c" onclick="dpzCopiar(dpzGet('${path}'),this)">Copiar</button></div>`;
+    <input class="form-input fx-i" value="${dpzEsc(v)}" placeholder="${dpzEsc(ph||'')}" oninput="dpzSet('${path}',this.value)" onchange="const n=fxNormPath('${path}',this.value);if(n!==this.value){this.value=n;dpzSet('${path}',n);}">
+    <button class="btn btn-sm fx-c" onclick="dpzCopiar(fxNormPath('${path}',dpzGet('${path}')),this)">Copiar</button></div>`;
 }
 function dpzMulti(){return FECHO.cont.ordem.length>1;}
 function dpzNomeFicheiro(x,i){
@@ -4311,6 +4325,7 @@ function fechoRender(msg){
   /* (29/11/2026) No Fecho, a Isa pode tudo o que a Liliana pode (estado dos documentos, marcar
      depositados, enviar para pagamento, apagar dados). A Andreia continua só a carregar PDF. */
   const c=FECHO.cont,e=fechoEsc(),eu=fechoPodeTudo();
+  c.ordem.forEach(k=>fxNormEsc(c.esc[k]));
   FECHO.abertos=FECHO.abertos||{1:true,2:true,3:true};
   const st=dpzEstado(c,FECHO.nome);
   top.innerHTML=`<div style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap">
@@ -5295,12 +5310,12 @@ function fxrBloco(e0){
           ${sub?'':`<button class="btn btn-sm" style="padding:1px 5px;color:var(--red)" onclick="fxrDel(${ri},'${A}.sujeitos',${si})">×</button>`}</div>`;}).join('');
       const cancs=canc?(a.cancs||[]).map((x,ci)=>{const C=`${A}.cancs.${ci}`;return`<div style="display:grid;grid-template-columns:90px 130px 1fr 100px 24px;gap:.3rem;margin-bottom:.22rem">
           ${inp(x.ap,`${ro} oninput="${P}'${C}.ap',this.value)"`,'','AP n.º')}${inp(x.data,`${ro} onchange="${P}'${C}.data',this.value)"`,'','','date')}
-          ${inp(x.facto,`${ro} oninput="${P}'${C}.facto',this.value)"`,'','O que se cancela (hipoteca, penhora, usufruto…)')}${inp(x.valor,`${ro} oninput="${P}'${C}.valor',this.value)"`,'','Valor €')}
+          ${inp(x.facto,`${ro} oninput="${P}'${C}.facto',this.value)"`,'','O que se cancela (hipoteca, penhora, usufruto…)')}${inp(x.valor,`${ro} oninput="${P}'${C}.valor',this.value)" onchange="this.value=fxNormValor(this.value);${P}'${C}.valor',this.value)"`,'','Valor €')}
           ${sub?'':`<button class="btn btn-sm" style="padding:1px 5px;color:var(--red)" onclick="fxrDel(${ri},'${A}.cancs',${ci})">×</button>`}</div>`;}).join(''):'';
       return`<div style="border:1px solid var(--border);border-radius:8px;padding:.45rem .6rem;margin:.35rem 0;background:var(--surface)">
         <div style="display:grid;grid-template-columns:1fr 120px 24px;gap:.35rem;align-items:center">
           <input class="form-input" list="fxr-factos" style="padding:3px 6px;font-size:12.5px;font-weight:600" value="${E(a.facto||'')}" placeholder="Facto a registar — escreva livremente (ex.: Aquisição Definitiva)" ${ro} onchange="${P}'${A}.facto',this.value,true);${P}'${A}.cancelamentos',/cancel/i.test(this.value),true)">
-          ${inp(a.valor,`${ro} oninput="${P}'${A}.valor',this.value)"`,'','Valor €')}
+          ${inp(a.valor,`${ro} oninput="${P}'${A}.valor',this.value)" onchange="this.value=fxNormValor(this.value);${P}'${A}.valor',this.value)"`,'','Valor €')}
           ${sub?'':`<button class="btn btn-sm" style="padding:1px 5px;color:var(--red)" title="Tirar este ato" onclick="fxrDel(${ri},'atos',${ai})">×</button>`}</div>
         ${canc?lbl('Inscrições a cancelar — AP, data, o que se cancela e valor')+(cancs||'<div style="font-size:11.5px;color:var(--text-faint)">Nenhuma.</div>')+(sub?'':`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="fxrAdd(${ri},'${A}.cancs',{id:fxrId(),ap:'',data:'',facto:'hipoteca',valor:''})">+ AP a cancelar</button>`):''}
         ${lbl('Sujeitos')}${suj||'<div style="font-size:11.5px;color:var(--text-faint)">Nenhum.</div>'}
@@ -19490,6 +19505,11 @@ async function apagar(id){
     showToast('Registo eliminado','');await carregar(escId);
   }catch(e){showToast('Erro ao eliminar: '+e.message,'error');}
 }
+/* (02/12/2026) NIF e valores sem pontos no mapa que vem da síntese do gerador. */
+{const _mds=mapaDeSintese;mapaDeSintese=function(){const m=_mds.apply(this,arguments);
+  try{(m.atos||[]).forEach(at=>{if(at.valor)at.valor=fxNormValor(at.valor);(at.cancs||[]).forEach(c=>{if(c.valor)c.valor=fxNormValor(c.valor);});
+    (at.sujeitos||[]).forEach(su=>{if(su.nif)su.nif=fxNormNif(su.nif);if(su.nifConjuge)su.nifConjuge=fxNormNif(su.nifConjuge);});});}catch(_){}
+  return m;};}
 window.rcMapaDeSintese=mapaDeSintese;
 window.rcNovoRegisto=novoRegisto; window.rcAbrirMapa=abrirMapa; window.rcApagarPed=apagar; window.rcFechar=fechar;
 
