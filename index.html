@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-02.7">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-02.8">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -4343,7 +4343,8 @@ function fechoRender(msg){
       <button class="btn btn-sm fx-c" style="color:var(--text-muted)" title="Mudar o nome desta escritura" onclick="fechoRenomear()">✏️</button>
       ${c.ordem.length>1?`<button class="btn btn-sm fx-c" style="color:var(--red)" title="Tirar esta escritura (a selecionada) desta pasta" onclick="fechoRemoverEscritura()">✕ Tirar</button>`:''}</span>`;
   const cab=(n,tit,extra)=>`<div class="fx-h" onclick="fechoAbrirFechar(${n})"><span style="color:var(--text-muted);width:12px">${FECHO.abertos[n]?'▾':'▸'}</span><span class="fx-n">${n}</span> ${tit} ${extra||''}</div>`;
-  document.getElementById('fx-b1').innerHTML=`<div class="fx-card">${cab(1,'Depósito',chips('+ Depósito','Mais uma escritura nesta pasta (mais um depósito)'))}
+  const kPrim=c.ordem[0],copiar=c.ordem.length>1&&FECHO.k!==kPrim?`<button class="btn btn-sm fx-c" onclick="event.stopPropagation();fechoCopiarDaOutra('${kPrim}')" title="Cliente, prédios, matrizes, contactos, entidade… — só o que está vazio nesta">⇩ Copiar dados de «${dpzEsc(c.esc[kPrim].label||'1.ª')}»</button>`:'';
+  document.getElementById('fx-b1').innerHTML=`<div class="fx-card">${cab(1,'Depósito',chips('+ Depósito','Mais uma escritura nesta pasta (mais um depósito)')+copiar)}
     ${FECHO.abertos[1]?fechoBlocoDeposito(e,eu):''}</div>`;
   if(!FECHO_REG_EMBUTIDO){
     document.getElementById('fx-b2h').innerHTML=cab(2,'Registo de escritura',chips('+ Registo de escritura','Mais uma escritura nesta pasta (mais uma linha no Registo de escrituras)'))+(FECHO.abertos[2]?fechoContactosHTML(e)+fechoBlocoRegistoLigacao(e):'');
@@ -4429,7 +4430,22 @@ async function fechoTab(k){
   FECHO.k=k;fechoRender();
 }
 function fechoNovaEscritura(){if(FECHO.regSujo&&!confirm('A ficha do Registo desta escritura tem alterações por gravar. Continuar sem gravar?'))return;FECHO.regSujo=false;const t=prompt('Nome da escritura (ex.: Mútuo obras):');if(!t)return;
-  const k='e'+Date.now().toString(36);FECHO.cont.esc[k]=dpzNovaEsc(t.trim(),'',dpzDiaPasta(FECHO.nome));FECHO.cont.esc[k].labelManual=true;FECHO.cont.esc[k].sujeito={nome:dpzCliente(FECHO.nome)};FECHO.cont.ordem.push(k);FECHO.k=k;FECHO.sujo=true;fechoRender();}
+  const k='e'+Date.now().toString(36);FECHO.cont.esc[k]=dpzNovaEsc(t.trim(),'',dpzDiaPasta(FECHO.nome));FECHO.cont.esc[k].labelManual=true;FECHO.cont.esc[k].sujeito={nome:dpzCliente(FECHO.nome)};fxCopiarDados(FECHO.cont.esc[k],fechoEsc()||FECHO.cont.esc[FECHO.cont.ordem[0]]);FECHO.cont.ordem.push(k);FECHO.k=k;FECHO.sujo=true;fechoRender();}
+/* (02/12/2026) Mais uma escritura na mesma pasta: leva os dados comuns da outra (cliente, prédios,
+   matrizes, contactos, entidade, código da certidão predial, finalidade, pagamento). Só preenche o que
+   está vazio. Não leva o que é de cada escritura: produto, n.º de processo, código de depósito, valores. */
+function fxCopiarDados(d,o){if(!d||!o||d===o)return 0;let n=0;const cp=x=>JSON.parse(JSON.stringify(x));const vz=v=>v==null||String(v).trim()==='';
+  d.sujeito=d.sujeito||{};Object.keys(o.sujeito||{}).forEach(k=>{if(vz(d.sujeito[k])&&!vz(o.sujeito[k])){d.sujeito[k]=cp(o.sujeito[k]);n++;}});
+  if(!(d.predios||[]).some(p=>p.ficha)&&(o.predios||[]).some(p=>p.ficha)){d.predios=cp(o.predios);n++;}
+  if(!(d.matrizes||[]).length&&(o.matrizes||[]).length){d.matrizes=cp(o.matrizes);n++;}
+  if(!d.matriz&&o.matriz){d.matriz=cp(o.matriz);n++;}
+  if(!fxTemContactos(d)&&fxTemContactos(o)){d.contactos=cp(o.contactos);n++;}
+  d.proc=d.proc||{};['entidade','codCRP'].forEach(k=>{if(vz(d.proc[k])&&!vz((o.proc||{})[k])){d.proc[k]=o.proc[k];n++;}});
+  ['finalidade','pago','dia'].forEach(k=>{if(vz(d[k])&&!vz(o[k])){d[k]=o[k];n++;}});
+  return n;}
+function fechoCopiarDaOutra(k){const d=fechoEsc(),o=FECHO.cont.esc[k];const n=fxCopiarDados(d,o);
+  if(n){FECHO.sujo=true;fechoRender();showToast(`Dados de «${o.label}» copiados para «${d.label}» (só o que estava vazio). Grave.`,'success');}
+  else showToast('Não havia nada vazio para copiar.','');}
 function fechoRenomear(){const e=fechoEsc();const t=prompt('Nome desta escritura:',e.label);if(t){e.label=t.trim();e.labelManual=true;FECHO.sujo=true;fechoRender();}}
 function fechoFechar(){if(FECHO&&(FECHO.sujo||FECHO.regSujo)&&!confirm('Há alterações por gravar. Fechar sem gravar?'))return;
   window.close();setTimeout(()=>{document.getElementById('fecho')?.remove();FECHO=null;},150);}
@@ -4889,6 +4905,10 @@ function fxDoRegisto(e,it){
   /* contactos (27/11/2026): só se o Fecho ainda não tiver nenhum — nunca apaga o que se escreveu no Fecho */
   if(!fxTemContactos(e)&&it[F.contactos]){try{const c=typeof it[F.contactos]==='string'?JSON.parse(it[F.contactos]):it[F.contactos];
     if(c&&((c.telefones||[]).length||(c.emails||[]).length)){e.contactos={telefones:(c.telefones||[]).slice(0,4),emails:(c.emails||[]).slice(0,4)};mud=true;}}catch(_){}}
+  {const v=e.valores=e.valores||{};const sv=Number(it[F.valorServico]||0),pv=Number(it[F.valorProc]||0);
+    if(sv>0&&fxNumPt(v.servico)!==sv){v.servico=fxEur2(sv);mud=true;}
+    if(pv>0&&fxNumPt(v.proc)!==pv){v.proc=fxEur2(pv);mud=true;}
+    if(F.procPago&&it[F.procPago]&&v.procPago!==it[F.procPago]){v.procPago=it[F.procPago];mud=true;}}
   const pr=String(it[F.predio]||'').trim();
   if(pr){const m=pr.match(/^(\d+)\s*-\s*([A-Z]{1,3})$/i);muda('predios.0.ficha',m?m[1]:pr);if(m)muda('predios.0.fracao',m[2].toUpperCase());}
   return mud;
@@ -4922,6 +4942,15 @@ function fxParaRegisto(e,it){
   const novo=!Object.keys(it).length;   /* linha a criar */
   if(F.pago&&(novo||(F.pago in it))){const pg=e.pago||(!String(it[F.pago]||'').trim()?'Não pago':'');if(pg&&String(it[F.pago]||'')!==pg)b[F.pago]=pg;}
   const matsDe=x=>(x.matrizes&&x.matrizes.length?x.matrizes:(x.matriz?[x.matriz]:[])).filter(m=>m&&m.artigo);
+  {const v=e.valores||{},num=c=>Number(it[F[c]]||0);
+    const sDef=String(v.servico||'').trim()!=='',pDef=String(v.proc||'').trim()!=='';
+    let serv=sDef?fxNumPt(v.servico):(num('valorServico')>0?null:fxVsPadrao(e));
+    if(serv!=null&&serv!==num('valorServico'))b[F.valorServico]=serv;
+    if(pDef&&fxNumPt(v.proc)!==num('valorProc'))b[F.valorProc]=fxNumPt(v.proc);
+    if(F.procPago&&v.procPago&&String(it[F.procPago]||'')!==v.procPago)b[F.procPago]=v.procPago;
+    const sF=F.valorServico in b?b[F.valorServico]:num('valorServico'),pF=F.valorProc in b?b[F.valorProc]:num('valorProc');
+    if(sF>0){const mg=Math.round((sF-pF-num('custoSup'))*100)/100;if(mg!==num('margemLiq'))b[F.margemLiq]=mg;}
+    if(e.depositadoEm&&!String(it[F.procurador]||'').trim())b[F.procurador]='Liliana Burrica Cardoso';}
   let mats=matsDe(e);if(!mats.length&&FECHO&&FECHO.cont){for(const k of FECHO.cont.ordem){const o=matsDe(FECHO.cont.esc[k]);if(o.length){mats=o;break;}}}
   if(F.matArtigo&&mats.length&&(novo||(F.matArtigo in it))&&!String(it[F.matArtigo]||'').trim()){b[F.matArtigo]=matSerializar(mats);if(F.matFreg)b[F.matFreg]=mats[0].freg||null;}
   return b;
@@ -4929,7 +4958,7 @@ function fxParaRegisto(e,it){
 async function fxPatchRegisto(id,b){
   const u=`${GRAPH_BASE}/sites/${siteIdDados}/lists/${listaId}/items/${id}/fields`;
   try{await graphPatch(u,b);}
-  catch(err){const b2={...b};delete b2[F.produto];delete b2[F.finalidade];delete b2[F.entidade];if(F.contactos)delete b2[F.contactos];if(!Object.keys(b2).length)throw err;await graphPatch(u,b2);b=b2;}
+  catch(err){const b2={...b};delete b2[F.produto];delete b2[F.finalidade];delete b2[F.entidade];delete b2[F.procurador];if(F.contactos)delete b2[F.contactos];if(!Object.keys(b2).length)throw err;await graphPatch(u,b2);b=b2;}
   const it=(todosRegistosReg||[]).find(i=>String(i.id)===String(id));if(it)Object.assign(it,b);
 }
 async function fxRegistosCarregados(){try{if(!registosCarregados||!todosRegistosReg.length){registosCarregados=false;await carregarRegistos();}}catch(_){}}
@@ -4964,7 +4993,7 @@ async function fxCriarNoRegisto(e){
   const b=fxParaRegisto(e,{});b[F.titulo]=FECHO.nome;
   let novo;
   try{novo=await graphPost(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${listaId}/items`,{fields:b});}
-  catch(err){const b2={...b};[F.produto,F.finalidade,F.entidade,F.contactos].forEach(x=>{if(x)delete b2[x];});novo=await graphPost(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${listaId}/items`,{fields:b2});}
+  catch(err){const b2={...b};[F.produto,F.finalidade,F.entidade,F.contactos,F.procurador].forEach(x=>{if(x)delete b2[x];});novo=await graphPost(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${listaId}/items`,{fields:b2});}
   if(!novo||!novo.id)throw new Error('o SharePoint não devolveu a linha criada');
   e.registoId=String(novo.id);registosCarregados=false;return 'criado';
 }
@@ -5024,6 +5053,23 @@ const FECHO_REG_EMBUTIDO=false;
 /* Bloco 3 «Registos prediais» desligado a pedido da Liliana (26/11/2026). Os pedidos para o
    Portal Registos continuam a criar-se ao gravar, como antes. */
 const FECHO_BLOCO3_ATIVO=false;
+/* (02/12/2026) Valores para o Registo de escrituras (como no «Registar» antigo): valor do serviço pela
+   tabela do produto (CVMH 110, TOIC 92, MH 75, LEASING 140, outros 300), procurador e procurador a pagar.
+   Margem líquida = serviço − procurador − suprimento. Passam ao Gravar. Só a Liliana e a Isa os veem. */
+const FX_VS={CVMH:110,TOIC:92,MH:75,LEASING:140};
+function fxVsPadrao(e){const p=String((e.proc||{}).produto||'').trim().toUpperCase();return p?(FX_VS[p]??300):null;}
+function fxEur2(n){return Number(n).toFixed(2).replace('.',',');}
+function fechoValoresHTML(e){if(!fechoPodeTudo())return'';const v=e.valores=e.valores||{};
+  const pad=fxVsPadrao(e),serv=!String(v.servico||'').trim()?pad:fxNumPt(v.servico),proc=fxNumPt(v.proc);
+  let nomes=[];try{nomes=(window.pesNomesColaboradores?window.pesNomesColaboradores():[]).filter(Boolean);}catch(_){}
+  if(v.procPago&&!nomes.includes(v.procPago))nomes.push(v.procPago);nomes=[...new Set(nomes)].sort((a,b)=>a.localeCompare(b,'pt'));
+  const inp=(c,ph)=>`<input class="form-input" style="padding:2px 6px;font-size:12px;width:95px" value="${dpzEsc(v[c]||'')}" placeholder="${ph}" oninput="fechoEsc().valores[\'${c}\']=this.value;FECHO.sujo=true" onchange="this.value=fxNormValor(this.value);fechoEsc().valores[\'${c}\']=this.value;fechoRender()">`;
+  return `<div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-top:.45rem;font-size:12px">
+    <span style="color:var(--text-muted)">Val. serviço €</span>${inp('servico',pad!=null?fxEur2(pad):'0,00')}
+    <span style="color:var(--text-muted)">Val. procurador €</span>${inp('proc','0,00')}
+    <span style="color:var(--text-muted)">Procurador a pagar</span><select class="form-select" style="padding:2px 6px;font-size:12px;width:auto" onchange="fechoEsc().valores.procPago=this.value;FECHO.sujo=true;fechoRender()"><option value="">—</option>${nomes.map(n=>`<option${n===v.procPago?' selected':''}>${dpzEsc(n)}</option>`).join('')}</select>
+    <span style="color:var(--text-faint);font-size:11px">margem ${fxEur2((serv||0)-proc)} € (sem suprimento) · passa ao Gravar</span>
+    ${proc>0&&!v.procPago?'<span style="font-size:11px;color:#92400E">indique o procurador a pagar</span>':''}</div>`;}
 function fechoBlocoRegistoLigacao(e){
   const i=e.registoId&&typeof todosRegistosReg!=='undefined'?(todosRegistosReg||[]).find(x=>String(x.id)===String(e.registoId)):null;
   const val=c=>i?String(i[F[c]]==null?'':i[F[c]]).trim():'';
@@ -5037,9 +5083,9 @@ function fechoBlocoRegistoLigacao(e){
         ${lin('N.º processo',val('numProcesso'))}${lin('Código de depósito',val('codDeposito'))}${lin('Prédio',val('predio'))}${lin('Concelho',val('concelho'))}</div>
       <div style="display:flex;gap:.4rem;align-items:center;margin-top:.35rem;font-size:12px"><span style="color:var(--text-muted)">Estado do pagamento:</span>
         <select class="form-select" style="padding:2px 6px;font-size:12px;width:auto" onchange="fechoEsc().pago=this.value;FECHO.sujo=true">${['','Pago','Não pago'].map(o=>`<option value="${o}"${(e.pago||val('pago'))===o?' selected':''}>${o?(o==='Pago'?'✓ Pago':'✗ Não pago'):'—'}</option>`).join('')}</select>
-        <span style="color:var(--text-faint);font-size:11px">passa para o Registo ao Gravar</span></div>`
+        <span style="color:var(--text-faint);font-size:11px">passa para o Registo ao Gravar</span></div>${fechoValoresHTML(e)}`
       :e.registoId?`<div style="font-size:12.5px;color:#92400E">Ligada à linha ${dpzEsc(e.registoId)} do Registo de escrituras, que não encontrei — pode ter sido apagada.</div>`
-      :`<div style="font-size:12.5px;color:#92400E">Esta escritura ainda não está no Registo de escrituras — é criada aqui, ao <b>Gravar</b>, com os dados deste Fecho.</div>`}
+      :`<div style="font-size:12.5px;color:#92400E">Esta escritura ainda não está no Registo de escrituras — é criada aqui, ao <b>Gravar</b>, com os dados deste Fecho.</div>${fechoValoresHTML(e)}`}
     <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.55rem;align-items:center">
       ${i?`<button class="btn btn-sm" onclick="fechoAbrirNoRegisto()" title="Para o que não está no Fecho (honorários, procurador, observações…)">Abrir no Registo de escrituras ↗</button>
       <button class="btn btn-sm" onclick="fechoReler()" title="Voltar a ler o Registo de escrituras">↺ Atualizar</button>
