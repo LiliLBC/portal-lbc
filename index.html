@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-03.6">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-03.7">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -3572,7 +3572,7 @@ function conferirListagemCGD(){
   const fonteRegs=todosRegistosReg.length?todosRegistosReg:todosRegistos;
   if(!fonteRegs.length){out.innerHTML='<div style="color:var(--red);font-size:12.5px">O registo de escrituras ainda não está carregado — abre primeiro o separador "Registo de escrituras" e volta a tentar.</div>';return;}
   // Indexar registos por processo normalizado
-  const regs=fonteRegs.map(r=>({r,norm:normProcCGD(r[F.numProcesso]||'')})).filter(x=>x.norm.length>=8);
+  const regs=fonteRegs.flatMap(r=>String(r[F.numProcesso]||'').split(/\s+e\s+#?\s*/).map(p=>({r,norm:normProcCGD(p)}))).filter(x=>x.norm.length>=8);
   if(!regs.length){out.innerHTML='<div style="color:var(--red);font-size:12.5px">Os registos carregados não têm nenhum nº de processo preenchido para comparar — abre o separador "Registo de escrituras" (para carregar os dados completos) e volta a clicar em Conferir.</div>';return;}
   const casa=p=>regs.filter(x=>x.norm===p.norm||x.norm.includes(p.norm)||p.norm.includes(x.norm));
   const jaPagos=[],porMarcar=[],semRegisto=[];
@@ -4906,7 +4906,10 @@ function fxUrlIgual(a,b){const n=x=>{try{return decodeURIComponent(String(x||'')
 /* Linha do Registo → escritura do Fecho (o que está preenchido no Registo prevalece). */
 function fxDoRegisto(e,it){
   let mud=false;const muda=(p,v)=>{if(String(fxCam(e,p)??'')!==String(v)){fxPor(e,p,v);mud=true;}};
-  FX_ESP.forEach(([c,p])=>{const v=it[F[c]];if(v==null||String(v).trim()==='')return;muda(p,String(v).trim());});
+  FX_ESP.forEach(([c,p])=>{const v=it[F[c]];if(v==null||String(v).trim()==='')return;
+    /* «A e # B» é o processo combinado das escrituras ligadas: não volta para o n.º de processo desta escritura */
+    if(c==='numProcesso'&&fxProcJunto(v))return;
+    muda(p,String(v).trim());});
   const mc=Number(it[F.montCredito])||0;if(mc&&fxNumPt(fxCam(e,'ato.mutuo'))!==mc)muda('ato.mutuo',mc.toFixed(2).replace('.',','));
   const ent=String(it[F.entidade]||'').trim();if(ent)muda('proc.entidade',ent==='CGD'?'CGD':'Particular');
   if(F.pago){const pg=String(it[F.pago]||'').trim();if(pg&&e.pago!==pg){e.pago=pg;mud=true;}}
@@ -4930,8 +4933,15 @@ function fxPredioPara(e){
   try{const c=FECHO.cont;for(const k of c.ordem){const x=c.esc[k];const p=(x.predios||[]).find(q=>q.ficha);if(p)return p;}}catch(_){}
   return null;
 }
+/* (03/12/2026) Escrituras ligadas num só registo: a linha da 1.ª escritura no Registo de escrituras fica com
+   «4444444/2026 e # 5555555/2026» — é daí que o Portal Registos tira o processo para o assunto do e-mail de pagamento
+   («Pagamento Registos Processo # 4444444/2026 e # 5555555/2026 _ CLIENTE»). As outras ficam com o seu. */
+const fxProcJunto=v=>/\s+e\s+#\s*/.test(String(v||''));
+function fxProcCombinado(e){try{if(!(FECHO&&FECHO.cont&&fxrLigadas()))return'';const c=FECHO.cont;if(e!==c.esc[c.ordem[0]])return'';
+  const ps=c.ordem.map(k=>String((c.esc[k].proc||{}).numProcesso||'').trim()).filter(Boolean);return ps.length>1?ps.join(' e # '):'';}catch(_){return'';}}
 function fxParaRegisto(e,it){
   const b={};const pAlt=fxPredioPara(e);const reg=dpzRegDe(pAlt?{...e,predios:[pAlt]}:e);
+  {const pc=fxProcCombinado(e);if(pc)reg.numProcesso=pc;}
   ['numProcesso','produto','codDeposito','codCRP','freguesia','concelho','predio','finalidade'].forEach(c=>{
     const v=String(reg[c]||'').trim();if(v&&String(it[F[c]]??'').trim()!==v)b[F[c]]=v;});
   const m=fxNumPt((e.ato||{}).mutuo);if(m&&Number(it[F.montCredito]||0)!==m)b[F.montCredito]=m;
@@ -5479,7 +5489,7 @@ async function fxrSincronizar(){
       /* escrituras ligadas: «Processo X e Processo Y» no pedido de pagamento dos registos */
       const procs=escs.map(x=>String((x.proc||{}).numProcesso||'').trim()).filter(Boolean);
       const m=Object.assign({},ant,{dataDoc:ant.dataDoc||e.dia||dpzDiaPasta(FECHO.nome),tipoEsc:(e.proc||{}).entidade==='CGD'?'CGD':'Particular',ref:FECHO.nome,
-        processo:procs.length?procs.join(' e Processo # '):(ant.processo||''),cliente:(e.sujeito||{}).nome||dpzCliente(FECHO.nome),codDPA:cod,predios:r.predios||[],atos:r.atos||[],
+        processo:procs.length?procs.join(' e # '):(ant.processo||''),cliente:(e.sujeito||{}).nome||dpzCliente(FECHO.nome),codDPA:cod,predios:r.predios||[],atos:r.atos||[],
         isencao:r.isencao||'nao',isencaoTipo:r.isencao==='outras'?(r.isencaoTipo||''):'',isencaoOutra:r.isencao==='outras'&&r.isencaoTipo==='outra'?(r.isencaoOutra||''):''});
       const regime=m.isencao==='outras'?'Isento':'Normal';
       m.docs=efet.filter(x=>x.codigo!==cod).map(x=>({id:((r.docs||[]).find(d=>String(d.codigo||'').trim()===x.codigo)||{}).id||fxrId(),codigo:x.codigo,descricao:x.descricao||''}));
