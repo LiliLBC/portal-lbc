@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-03.4">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-03.5">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -22336,15 +22336,18 @@ window.autoGerarDeclaracao=async()=>{const txt=$('au-dec').value.trim();if(!txt)
     const zip=await JSZip.loadAsync(u);let x=await zip.file('word/document.xml').async('string');
     const blocos=txt.split(/\n\s*\n/).map(b=>b.replace(/\n/g,' ').trim());
     let assin='';try{assin=await assinaturaSelo(zip);A.dc.assinErro='';}catch(e){A.dc.assinErro=e.message;console.warn('[Auto] assinatura',e);}
-    const av=$('au-assin');if(av)av.innerHTML=assin?'<span style="color:#166534">✓ Assinatura e selo incluídos (do modelo da Justificação de Presença).</span>'
+    const av=$('au-assin');if(av)av.innerHTML=assin?''
       :`<span style="color:#B91C1C">✗ Sem assinatura e selo: ${esc(A.dc.assinErro||'?')}. Saiu com a linha para assinar.</span>`;
-    let corpo=par('',{after:240});
+    const temAssin=!!assin;let corpo=par('',{after:240});
     blocos.forEach((b,i)=>{
       if(i===0&&/^DECLARA/i.test(b))corpo+=par(b,{b:true,jc:'center',after:360,sz:24});
-      else if(assin&&/^_{5,}$/.test(b))corpo+=assin;
+      else if(temAssin&&/^_{5,}$/.test(b)){}
       else if(/^(A Solicitadora|_{5,}|\(Liliana)/.test(b))corpo+=par(b,{jc:'center',after:/^A Solicitadora/.test(b)?(assin?120:480):0});
       else if(/^Évora,/.test(b))corpo+=par(b,{jc:'right',after:360});
-      else corpo+=par(b,{after:200});});
+      else corpo+=par(b,{after:200});
+      /* a assinatura e o selo ficam logo a seguir a «A Solicitadora,» (haja ou não linha para assinar no texto) */
+      if(assin&&/^A Solicitadora/.test(b)){corpo+=assin;assin='';}});
+    if(assin)corpo+=assin;
     x=x.replace(/<w:body>[\s\S]*?(<w:sectPr)/,`<w:body>${corpo}$1`);zip.file('word/document.xml',x);
     /* verificação ortográfica em pt-PT também nos estilos */
     const sf=zip.file('word/styles.xml');if(sf){let st=await sf.async('string');st=st.replace(/<w:lang [^>]*\/>/g,'<w:lang w:val="pt-PT" w:eastAsia="pt-PT" w:bidi="ar-SA"/>');zip.file('word/styles.xml',st);}
