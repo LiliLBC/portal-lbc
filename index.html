@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-03.5">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-03.6">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -22302,7 +22302,12 @@ async function assinaturaSelo(zipDest){
     const raiz=/document\.xml$/.test(part)?x:x.replace(/^[\s\S]*?<w:(ftr|hdr)[^>]*>/,'<w:body>').replace(/<\/w:(ftr|hdr)>\s*$/,'</w:body>');
     let cand=paragrafos(raiz).filter(p=>/<w:drawing>|<w:pict>/.test(p));
     if(/header/.test(part))cand=cand.filter(p=>!/logo|LBC/i.test((p.match(/<wp:docPr [^>]*>/)||[''])[0]));
-    if(cand.length){txml=x;trels=rl;ps=cand;onde=part;break;}}
+    if(cand.length){txml=x;trels=rl;onde=part;
+      /* (03/12/2026) o bloco final do modelo: a última imagem (assinatura e selo) e o que vem depois
+         (LILIANA BURRICA CARDOSO / Solicitadora), com a formatação do modelo. O logótipo do topo fica de fora. */
+      const ult=cand[cand.length-1],i0=raiz.indexOf(ult),fim=raiz.search(/<w:sectPr[ >]|<\/w:body>/);
+      const resto=raiz.slice(i0+ult.length,fim>i0?fim:undefined);
+      ps=[ult].concat(paragrafos('<w:body>'+resto+'</w:body>'));break;}}
   console.log('[Auto] assinatura/selo: ',ps.length,'parágrafo(s) com imagem em',onde||'(nenhum)');
   if(!ps.length)throw new Error('não encontrei imagens no modelo da Justificação (corpo, rodapé ou cabeçalho)');
   let rels=await zipDest.file('word/_rels/document.xml.rels').async('string');
@@ -22316,7 +22321,8 @@ async function assinaturaSelo(zipDest){
         mapa[rid]={novo,alvo:alvo.replace(/^\/?word\//,''),nome,tipo,ext};}
       return `r:${k}="${mapa[rid].novo}"`;});
     /* só a imagem: tira o texto que estiver no mesmo parágrafo (o nome sai do nosso texto) */
-    p=p.replace(/<w:r>(?:(?!<w:r[ >])[\s\S])*?<\/w:r>|<w:r [^>]*>(?:(?!<w:r[ >])[\s\S])*?<\/w:r>/g,r=>/<w:drawing>|<w:pict>/.test(r)?r:'');
+    if(/<w:drawing>|<w:pict>/.test(p))p=p.replace(/<w:r>(?:(?!<w:r[ >])[\s\S])*?<\/w:r>|<w:r [^>]*>(?:(?!<w:r[ >])[\s\S])*?<\/w:r>/g,r=>/<w:drawing>|<w:pict>/.test(r)?r:'');
+    p=p.replace(/<w:t( [^>]*)?>([^<]*)<\/w:t>/g,(t,a,x)=>t).replace(/(<w:rPr>)(?![\s\S]*?<w:lang )/,'$1');
     p=p.replace(/(<wp:docPr [^>]*id=")(\d+)"/g,(t,a)=>`${a}${++id}"`);
     return p;});
   for(const k of Object.keys(mapa)){const m=mapa[k];const f=tz.file('word/'+m.alvo);if(!f)continue;
@@ -22341,12 +22347,12 @@ window.autoGerarDeclaracao=async()=>{const txt=$('au-dec').value.trim();if(!txt)
     const temAssin=!!assin;let corpo=par('',{after:240});
     blocos.forEach((b,i)=>{
       if(i===0&&/^DECLARA/i.test(b))corpo+=par(b,{b:true,jc:'center',after:360,sz:24});
-      else if(temAssin&&/^_{5,}$/.test(b)){}
+      else if(temAssin&&/^(A Solicitadora|_{5,}|\(Liliana)/.test(b)){
+        if(assin){corpo+=assin;assin='';}}
       else if(/^(A Solicitadora|_{5,}|\(Liliana)/.test(b))corpo+=par(b,{jc:'center',after:/^A Solicitadora/.test(b)?(assin?120:480):0});
       else if(/^Évora,/.test(b))corpo+=par(b,{jc:'right',after:360});
       else corpo+=par(b,{after:200});
-      /* a assinatura e o selo ficam logo a seguir a «A Solicitadora,» (haja ou não linha para assinar no texto) */
-      if(assin&&/^A Solicitadora/.test(b)){corpo+=assin;assin='';}});
+      });
     if(assin)corpo+=assin;
     x=x.replace(/<w:body>[\s\S]*?(<w:sectPr)/,`<w:body>${corpo}$1`);zip.file('word/document.xml',x);
     /* verificação ortográfica em pt-PT também nos estilos */
