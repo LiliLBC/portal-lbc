@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-03.2">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-03.3">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -22277,6 +22277,48 @@ function textoDeclaracao(){const D=A.dc,P=A.q3;
 `A Solicitadora,`,``,`_______________________________`,`(Liliana Burrica Cardoso)`].join('\n\n');}
 
 const xe=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+/* (03/12/2026) Assinatura e selo: os mesmos da Justificação de Presença — tirados do modelo
+   TEMPL_JUSTIFICACAO_PRESENCA.docx (SharePoint › Templates): os parágrafos com imagem, as imagens e as ligações. */
+let _assinTpl=null;
+async function modeloJustificacao(){if(_assinTpl)return _assinTpl;const f='TEMPL_JUSTIFICACAO_PRESENCA.docx';let r=null;
+  try{const dr=await graphGet(`${GRAPH_BASE}/sites/${siteIdDados}/drives`);const d=(dr.value||[]).find(x=>x.name==='Documentos'||x.name==='Documents'||x.driveType==='documentLibrary');
+    if(d){r=await fetch(`${GRAPH_BASE}/drives/${d.id}/root:/Templates/${encodeURIComponent(f)}:/content`,{headers:{Authorization:'Bearer '+graphToken}});if(!r.ok)r=null;}}catch(_){r=null;}
+  if(!r)r=await fetch(`${GRAPH_BASE}/sites/${siteIdDados}/drive/root:/Templates/${encodeURIComponent(f)}:/content`,{headers:{Authorization:'Bearer '+graphToken}});
+  if(!r.ok)throw new Error(`não encontrei ${f} em Templates (${r.status})`);
+  _assinTpl=await r.arrayBuffer();return _assinTpl;}
+/* parágrafos de topo do corpo (sem confundir com os das caixas de texto) */
+function paragrafos(xml){const b=xml.indexOf('<w:body>'),e=xml.lastIndexOf('</w:body>');const out=[];let i=b,nivel=0,ini=-1;
+  const re=/<w:p[ >]|<w:p\/>|<\/w:p>/g;re.lastIndex=b;let m;
+  while((m=re.exec(xml))&&m.index<e){if(m[0]==='<w:p/>')continue;if(m[0]==='</w:p>'){nivel--;if(nivel===0&&ini>=0){out.push(xml.slice(ini,m.index+6));ini=-1;}}else{if(nivel===0)ini=m.index;nivel++;}}
+  return out;}
+async function assinaturaSelo(zipDest){
+  const tz=await JSZip.loadAsync(await modeloJustificacao());
+  const txml=await tz.file('word/document.xml').async('string');
+  const trels=await tz.file('word/_rels/document.xml.rels').async('string');
+  const ps=paragrafos(txml).filter(p=>/<w:drawing>|<w:pict>/.test(p));
+  if(!ps.length)throw new Error('o modelo da Justificação não tem imagens');
+  let rels=await zipDest.file('word/_rels/document.xml.rels').async('string');
+  let ct=await zipDest.file('[Content_Types].xml').async('string');
+  const mapa={};let n=0,id=9000;
+  const out=ps.map(p=>{
+    p=p.replace(/r:(embed|id|link)="([^"]+)"/g,(t,k,rid)=>{
+      if(!mapa[rid]){const rel=(trels.match(new RegExp(`<Relationship [^>]*Id="${rid}"[^>]*/>`))||[])[0];if(!rel)return t;
+        const alvo=(rel.match(/Target="([^"]+)"/)||[])[1],tipo=(rel.match(/Type="([^"]+)"/)||[])[1];
+        const ext=(alvo.split('.').pop()||'png').toLowerCase(),novo=`rIdLbcAss${++n}`,nome=`media/lbc_assinatura_${n}.${ext}`;
+        mapa[rid]={novo,alvo:alvo.replace(/^\/?word\//,''),nome,tipo,ext};}
+      return `r:${k}="${mapa[rid].novo}"`;});
+    /* só a imagem: tira o texto que estiver no mesmo parágrafo (o nome sai do nosso texto) */
+    p=p.replace(/<w:r>(?:(?!<w:r[ >])[\s\S])*?<\/w:r>|<w:r [^>]*>(?:(?!<w:r[ >])[\s\S])*?<\/w:r>/g,r=>/<w:drawing>|<w:pict>/.test(r)?r:'');
+    p=p.replace(/(<wp:docPr [^>]*id=")(\d+)"/g,(t,a)=>`${a}${++id}"`);
+    return p;});
+  for(const k of Object.keys(mapa)){const m=mapa[k];const f=tz.file('word/'+m.alvo);if(!f)continue;
+    zipDest.file('word/'+m.nome,await f.async('uint8array'));
+    rels=rels.replace('</Relationships>',`<Relationship Id="${m.novo}" Type="${m.tipo}" Target="${m.nome}"/></Relationships>`);
+    if(!new RegExp(`Extension="${m.ext}"`,'i').test(ct)){const mime={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',emf:'image/x-emf',wmf:'image/x-wmf'}[m.ext]||'image/'+m.ext;
+      ct=ct.replace('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">',`$&<Default Extension="${m.ext}" ContentType="${mime}"/>`);}}
+  zipDest.file('word/_rels/document.xml.rels',rels);zipDest.file('[Content_Types].xml',ct);
+  /* namespaces que as imagens usam e o timbrado possa não declarar */
+  return out.join('');}
 function par(txt,o){o=o||{};const rpr=`<w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/>${o.b?'<w:b/>':''}<w:sz w:val="${o.sz||22}"/><w:lang w:val="pt-PT"/></w:rPr>`;
   return`<w:p><w:pPr><w:spacing w:before="0" w:after="${o.after==null?120:o.after}" w:line="360" w:lineRule="auto"/><w:jc w:val="${o.jc||'both'}"/>${rpr}</w:pPr>${txt?`<w:r>${rpr}<w:t xml:space="preserve">${xe(txt)}</w:t></w:r>`:''}</w:p>`;}
 window.autoGerarDeclaracao=async()=>{const txt=$('au-dec').value.trim();if(!txt){showToast('A declaração está vazia.','');return;}
@@ -22285,10 +22327,12 @@ window.autoGerarDeclaracao=async()=>{const txt=$('au-dec').value.trim();if(!txt)
     const bin=atob(FOLHA_TIMBRADA_B64);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
     const zip=await JSZip.loadAsync(u);let x=await zip.file('word/document.xml').async('string');
     const blocos=txt.split(/\n\s*\n/).map(b=>b.replace(/\n/g,' ').trim());
+    let assin='';try{assin=await assinaturaSelo(zip);}catch(e){showToast('Sem assinatura e selo: '+e.message+' — sai com a linha para assinar.','error');}
     let corpo=par('',{after:240});
     blocos.forEach((b,i)=>{
       if(i===0&&/^DECLARA/i.test(b))corpo+=par(b,{b:true,jc:'center',after:360,sz:24});
-      else if(/^(A Solicitadora|_{5,}|\(Liliana)/.test(b))corpo+=par(b,{jc:'center',after:/^A Solicitadora/.test(b)?480:0});
+      else if(assin&&/^_{5,}$/.test(b))corpo+=assin;
+      else if(/^(A Solicitadora|_{5,}|\(Liliana)/.test(b))corpo+=par(b,{jc:'center',after:/^A Solicitadora/.test(b)?(assin?120:480):0});
       else if(/^Évora,/.test(b))corpo+=par(b,{jc:'right',after:360});
       else corpo+=par(b,{after:200});});
     x=x.replace(/<w:body>[\s\S]*?(<w:sectPr)/,`<w:body>${corpo}$1`);zip.file('word/document.xml',x);
