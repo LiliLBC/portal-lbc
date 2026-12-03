@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-03.3">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-03.4">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -22196,6 +22196,7 @@ function render(){const s=$('screen-automovel');if(!s||!A)return;const D=A.dc;
     <textarea class="form-input" id="au-dec" rows="12" style="width:100%;font-size:12.5px;line-height:1.5" oninput="autoDecEditado(this.value)"></textarea>
     <div style="display:flex;gap:.5rem;justify-content:flex-end;margin-top:.5rem">
       <button class="btn btn-primary" onclick="autoGerarDeclaracao()">📄 Gerar declaração (Word, folha timbrada)</button></div>
+    <div id="au-assin" style="font-size:12px;margin-top:.35rem;text-align:right"></div>
   </div></div>`;
   s.querySelectorAll('.au-i').forEach(el=>{const ev=el.type==='checkbox'||el.tagName==='SELECT'||el.type==='date'?'change':'input';el.addEventListener(ev,()=>mudou(el));});
   $('au-dec').value=D.mexido?D.texto:textoDeclaracao();faltas();
@@ -22293,10 +22294,17 @@ function paragrafos(xml){const b=xml.indexOf('<w:body>'),e=xml.lastIndexOf('</w:
   return out;}
 async function assinaturaSelo(zipDest){
   const tz=await JSZip.loadAsync(await modeloJustificacao());
-  const txml=await tz.file('word/document.xml').async('string');
-  const trels=await tz.file('word/_rels/document.xml.rels').async('string');
-  const ps=paragrafos(txml).filter(p=>/<w:drawing>|<w:pict>/.test(p));
-  if(!ps.length)throw new Error('o modelo da Justificação não tem imagens');
+  /* procura no corpo; se lá não houver, nos rodapés e cabeçalhos (sem o logótipo, que já vem do timbrado) */
+  const parts=['word/document.xml'].concat(Object.keys(tz.files).filter(n=>/^word\/footer\d*\.xml$/.test(n)),Object.keys(tz.files).filter(n=>/^word\/header\d*\.xml$/.test(n)));
+  let txml='',trels='',ps=[],onde='';
+  for(const part of parts){const x=await tz.file(part).async('string');
+    const relf=tz.file(part.replace('word/','word/_rels/')+'.rels');const rl=relf?await relf.async('string'):'';
+    const raiz=/document\.xml$/.test(part)?x:x.replace(/^[\s\S]*?<w:(ftr|hdr)[^>]*>/,'<w:body>').replace(/<\/w:(ftr|hdr)>\s*$/,'</w:body>');
+    let cand=paragrafos(raiz).filter(p=>/<w:drawing>|<w:pict>/.test(p));
+    if(/header/.test(part))cand=cand.filter(p=>!/logo|LBC/i.test((p.match(/<wp:docPr [^>]*>/)||[''])[0]));
+    if(cand.length){txml=x;trels=rl;ps=cand;onde=part;break;}}
+  console.log('[Auto] assinatura/selo: ',ps.length,'parágrafo(s) com imagem em',onde||'(nenhum)');
+  if(!ps.length)throw new Error('não encontrei imagens no modelo da Justificação (corpo, rodapé ou cabeçalho)');
   let rels=await zipDest.file('word/_rels/document.xml.rels').async('string');
   let ct=await zipDest.file('[Content_Types].xml').async('string');
   const mapa={};let n=0,id=9000;
@@ -22327,7 +22335,9 @@ window.autoGerarDeclaracao=async()=>{const txt=$('au-dec').value.trim();if(!txt)
     const bin=atob(FOLHA_TIMBRADA_B64);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
     const zip=await JSZip.loadAsync(u);let x=await zip.file('word/document.xml').async('string');
     const blocos=txt.split(/\n\s*\n/).map(b=>b.replace(/\n/g,' ').trim());
-    let assin='';try{assin=await assinaturaSelo(zip);}catch(e){showToast('Sem assinatura e selo: '+e.message+' — sai com a linha para assinar.','error');}
+    let assin='';try{assin=await assinaturaSelo(zip);A.dc.assinErro='';}catch(e){A.dc.assinErro=e.message;console.warn('[Auto] assinatura',e);}
+    const av=$('au-assin');if(av)av.innerHTML=assin?'<span style="color:#166534">✓ Assinatura e selo incluídos (do modelo da Justificação de Presença).</span>'
+      :`<span style="color:#B91C1C">✗ Sem assinatura e selo: ${esc(A.dc.assinErro||'?')}. Saiu com a linha para assinar.</span>`;
     let corpo=par('',{after:240});
     blocos.forEach((b,i)=>{
       if(i===0&&/^DECLARA/i.test(b))corpo+=par(b,{b:true,jc:'center',after:360,sz:24});
