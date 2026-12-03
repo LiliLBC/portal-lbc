@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-02.9">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-03.1">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12966,7 +12966,7 @@ let todosClientes=[],cliItemId=null,cliListaId=null;
   const selVazia=p=>({on:false,rep:!!p.gerente,fiador:false,avalista:false,outra:''});
   window.empRecon=id=>{
     const e=EMPS.find(x=>x.id===id);if(!e)return;
-    gen={e,ato:'ra',pessoas:(e.pessoas||[]).map(p=>({...p})),sel:[]};
+    gen={e,ato:'ra',pessoas:(e.pessoas||[]).map(p=>({...p})),sel:[],fixo:{}};
     gen.sel=gen.pessoas.map(selVazia);
     const ob=String(e.obrigar||'').trim();
     abrir(`<div class="modal-box-title">Gerar texto · ${esc(e.firma)}</div>
@@ -12989,16 +12989,44 @@ let todosClientes=[],cliItemId=null,cliListaId=null;
         <button class="btn btn-sm" onclick="empGenOutra()">+ Outra pessoa (garante, não sócio)</button></div>
       <div id="eg-pessoas"></div>
       <div id="eg-avisos" style="margin:.6rem 0"></div>
-      <textarea class="form-input" id="eg-texto" rows="13" style="width:100%;font-size:12.5px;line-height:1.5"></textarea>
+      <div id="eg-fixo" style="display:none;font-size:11.5px;background:#EEF2FF;color:#3730A3;border-radius:6px;padding:.3rem .55rem;margin-bottom:.3rem;align-items:center;gap:.5rem;flex-wrap:wrap"></div>
+      <textarea class="form-input" id="eg-texto" rows="13" style="width:100%;font-size:12.5px;line-height:1.5" oninput="empGenEditado()"></textarea>
       <div id="eg-validar" style="font-size:10.5px;color:var(--amber);margin-top:.3rem"></div>
       <div class="modal-actions"><button class="btn" onclick="empFechar()" style="flex:1">Fechar</button>
+        <button class="btn" onclick="empGenGravar()" style="flex:1.2" title="Grava este texto (tal como está, com as suas correções) na ficha da empresa. Fica só a última versão gravada de cada tipo.">💾 Gravar texto</button>
         <button class="btn btn-primary" onclick="empReconCopiar()" style="flex:2">Copiar texto</button></div>`);
     pintarPessoas();empGenAto('ra');
   };
   window.empGenAto=a=>{gen.ato=a;
     $('eg-ato-ra').classList.toggle('btn-primary',a==='ra');$('eg-ato-ta').classList.toggle('btn-primary',a==='ta');
     document.querySelectorAll('#emp-box .eg-ta').forEach(x=>x.style.display=a==='ta'?'':'none');
-    pintarPessoas();empGenTexto();};
+    pintarPessoas();
+    /* (03/12/2026) Havendo texto gravado para este tipo, abre-se esse (a última edição gravada). */
+    const g=(gen.e.textosGravados||{})[a];
+    if(g&&g.texto&&gen.fixo[a]===undefined){gen.fixo[a]='gravado';if(g.doc&&!$('eg-doc').value.trim())$('eg-doc').value=g.doc;}
+    if(gen.fixo[a]==='gravado'&&g&&!(gen.txt&&gen.txt[a]!=null))(gen.txt=gen.txt||{})[a]=g.texto;
+    empGenTexto();};
+  /* O texto corrigido à mão (ou o gravado) não é apagado quando se mexe nas escolhas de cima. */
+  window.empGenEditado=()=>{(gen.txt=gen.txt||{})[gen.ato]=$('eg-texto').value;if(!gen.fixo[gen.ato])gen.fixo[gen.ato]='mao';pintarFixo();};
+  window.empGenDeNovo=()=>{if(gen.fixo[gen.ato]==='mao'&&!confirm('Perde as correções feitas à mão neste texto. Gerar de novo?'))return;
+    gen.fixo[gen.ato]=false;if(gen.txt)delete gen.txt[gen.ato];empGenTexto();};
+  window.empGenRepor=()=>{const g=(gen.e.textosGravados||{})[gen.ato];if(!g)return;(gen.txt=gen.txt||{})[gen.ato]=g.texto;gen.fixo[gen.ato]='gravado';empGenTexto();};
+  function pintarFixo(){const b=$('eg-fixo');if(!b)return;const f=gen.fixo[gen.ato],g=(gen.e.textosGravados||{})[gen.ato];
+    if(!f){b.style.display='none';return;}b.style.display='flex';
+    const quando=g&&g.em?new Date(g.em).toLocaleDateString('pt-PT'):'';
+    b.innerHTML=(f==='gravado'?`<span>📌 Texto gravado${quando?' a '+quando:''}${g&&g.por?' por '+esc(g.por):''} (última edição). As escolhas de cima não o alteram.</span>`
+        :`<span>✏️ Corrigido à mão — as escolhas de cima já não mudam o texto. Grave para ficar guardado.</span>`)
+      +`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="empGenDeNovo()">↻ Gerar texto novo</button>`
+      +(f==='mao'&&g&&g.texto?`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="empGenRepor()">Voltar ao gravado</button>`:'');}
+  window.empGenGravar=async()=>{const e=gen.e,t=$('eg-texto').value;if(!t.trim()){showToast('Não há texto para gravar.','');return;}
+    const tg={...(e.textosGravados||{})};
+    let por='';try{por=(typeof meuNomeLBC==='function'&&meuNomeLBC())||'';}catch(_){}
+    tg[gen.ato]={texto:t,doc:$('eg-doc').value.trim(),em:new Date().toISOString(),por};
+    const {id,firma,nipc,...resto}=e;resto.textosGravados=tg;
+    try{await graphPatch(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${LID}/items/${id}/fields`,{[COL.dados]:JSON.stringify(resto)});
+      e.textosGravados=tg;(gen.txt=gen.txt||{})[gen.ato]=t;gen.fixo[gen.ato]='gravado';pintarFixo();
+      showToast((gen.ato==='ta'?'Termo':'Reconhecimento')+' gravado na ficha da empresa.','success');}
+    catch(err){showToast('Não gravei o texto: '+err.message,'error');}};
   function pintarPessoas(){
     const c=$('eg-pessoas');if(!c)return;
     c.innerHTML=gen.pessoas.map((p,i)=>{const s=gen.sel[i];const ext=p._extra;
@@ -13156,7 +13184,8 @@ let todosClientes=[],cliItemId=null,cliListaId=null;
     const esc2=gen.sel.map((s,i)=>({p:gen.pessoas[i],s})).filter(x=>x.s.on);
     const av=[];
     $('eg-validar').innerHTML='';
-    if(!esc2.length){$('eg-texto').value='';$('eg-avisos').innerHTML='<div style="font-size:11.5px;color:var(--text-faint)">Escolha quem assina.</div>';return;}
+    if(!esc2.length&&gen.fixo[gen.ato]){pintarFixo();$('eg-texto').value=(gen.txt||{})[gen.ato]??'';$('eg-avisos').innerHTML='';return;}
+    if(!esc2.length){pintarFixo();$('eg-texto').value='';$('eg-avisos').innerHTML='<div style="font-size:11.5px;color:var(--text-faint)">Escolha quem assina.</div>';return;}
     const reps=esc2.filter(x=>x.s.rep);
     const qr=$('eg-qualrep');if(qr&&!qr.dataset.mexido)qr.value=qualRepAuto(reps);
     if(reps.length&&reps.length<(e.nGerentes||1))av.push(`A sociedade obriga-se com ${e.nGerentes} gerentes${e.obrigar?` (${esc(e.obrigar)})`:''} e só ${reps.length} assina${reps.length>1?'m':''} em representação.`);
@@ -13168,6 +13197,8 @@ let todosClientes=[],cliItemId=null,cliListaId=null;
       if(gen.ato==='ta'&&!p.natural)av.push(`Falta a naturalidade de ${n}.`);});
     if(gen.ato==='ta'&&!$('eg-folhas').value.trim())av.push('Falta o número de folhas.');
     $('eg-avisos').innerHTML=av.map(a=>`<div style="font-size:11.5px;color:var(--red)">⚠ ${a}</div>`).join('');
+    pintarFixo();
+    if(gen.fixo[gen.ato]){$('eg-texto').value=(gen.txt||{})[gen.ato]??$('eg-texto').value;return;}
     if(gen.ato==='ra'){$('eg-texto').value=textoRecon(e,doc,esc2);return;}
     const r=textoTermo(e,{doc,art:$('eg-art').value,folhas:$('eg-folhas').value.trim(),data:$('eg-data').value,
       qualRep:$('eg-qualrep').value.trim(),obrigar:$('eg-obrigar').value.trim(),cargos:$('eg-cargos').value.trim()},esc2);
