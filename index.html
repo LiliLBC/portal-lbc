@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-03.8">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-03.9">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -5306,7 +5306,7 @@ async function fxrCarregar(){
         let r=regs.find(x=>String(x.pedidoId||'')===p.id);
         if(!r){const vazio=regs.find(x=>!x.pedidoId&&!(x.atos||[]).length);if(vazio)r=vazio;else{r={uid:fxrId()};regs.push(r);}r.pedidoId=p.id;}
         const pr0=String((fxrEscsDe(e)[0].proc||{}).codDeposito||'').trim();
-        Object.assign(r,{titulo:p.Title||r.titulo||'Registo',codDPA:(m.codDPA&&m.codDPA!==pr0)?m.codDPA:'',docs:m.docs||[],predios:m.predios||[],atos:m.atos||[],isencao:m.isencao||'nao',isencaoTipo:m.isencaoTipo||'',isencaoOutra:m.isencaoOutra||'',estado:p.EstadoPedido||'',_porLer:false});});
+        Object.assign(r,{titulo:p.Title||r.titulo||'Registo',codDPA:FXR_COD_MANUAL?(m.codDPA||''):((m.codDPA&&m.codDPA!==pr0)?m.codDPA:''),docs:m.docs||[],predios:m.predios||[],atos:m.atos||[],isencao:m.isencao||'nao',isencaoTipo:m.isencaoTipo||'',isencaoOutra:m.isencaoOutra||'',estado:p.EstadoPedido||'',_porLer:false});});
       /* pedidos apagados no Registo de escrituras */
       e.regs=regs.filter(r=>!r.pedidoId||meus.some(p=>p.id===String(r.pedidoId))||r._porLer);
       if(!e.regs.length)e.regs=[fxrNovoReg(e,0)];});
@@ -5337,13 +5337,13 @@ function fxrNovoAto(ri,f){const e=fxrDono(fechoEsc());const a=f==='CancelOutro'?
 /* (02/12/2026) Códigos do registo: os escritos no bloco 1 (código do depósito + «Códigos de DPA a relacionar»)
    entram sozinhos em TODOS os registos desta escritura (e das ligadas). Sem copiar outra vez.
    Pode tirar-se um código de um registo (fica em r.sem); os escritos só aqui ficam em r.docs. */
-/* (03/12/2026) O que faz o registo aparecer no Portal Registos: o «Código do depósito» do bloco 1.
-   Com escrituras ligadas, só quando TODAS tiverem o seu código do depósito (o registo leva os dois DPA).
-   Os «Códigos de DPA a relacionar» (distrate, procuração…) nunca fazem aparecer o registo.
-   O campo «Código de depósito» escrito à mão em cada registo fica desligado (FXR_COD_MANUAL). */
-const FXR_COD_MANUAL=false;
+/* (03/12/2026, 2.ª) O que faz o registo entrar no Portal Registos é o campo «Código de depósito» DO PRÓPRIO REGISTO
+   (bloco 3), escrito pela Liliana. Os códigos do bloco 1 (de cada depósito) passam para o Registo de escrituras e
+   vão no registo como documentos; os acessórios também. Ao entrar no Portal Registos leva os códigos todos.
+   (FXR_COD_MANUAL=false repõe a regra anterior: o código do depósito do bloco 1.) */
+const FXR_COD_MANUAL=true;
 function fxrCodGatilho(e,r){const escs=fxrEscsDe(e);
-  if(FXR_COD_MANUAL&&String(r.codDPA||'').trim())return{cod:String(r.codDPA).trim(),faltam:[]};
+  if(FXR_COD_MANUAL){const c=String(r.codDPA||'').trim();return{cod:c,faltam:c?[]:['registo']};}
   const cs=escs.map(x=>String((x.proc||{}).codDeposito||'').trim());
   const faltam=escs.filter((x,i)=>!cs[i]).map(x=>x.label||'escritura');
   return{cod:faltam.length?'':cs[0],faltam};}
@@ -5351,7 +5351,7 @@ function fxrCodigosEfetivos(e,r){
   const escs=fxrEscsDe(e),sem=new Set((r.sem||[]).map(String)),out=[];
   const add=(cd,ds,auto)=>{cd=String(cd||'').trim();if(cd&&!out.some(o=>o.codigo===cd))out.push({codigo:cd,descricao:ds||'',auto:!!auto});};
   const prMan=FXR_COD_MANUAL?String(r.codDPA||'').trim():'',pr0=String((escs[0].proc||{}).codDeposito||'').trim();
-  if(prMan)add(prMan,'principal');else if(pr0&&!sem.has(pr0))add(pr0,'principal',true);
+  if(prMan)add(prMan,'principal');else if(!FXR_COD_MANUAL&&pr0&&!sem.has(pr0))add(pr0,'principal',true);
   escs.forEach((x,xi)=>{const cd=String((x.proc||{}).codDeposito||'').trim();
     if(cd&&!sem.has(cd))add(cd,'Documento Particular Autenticado'+(x.label?' ('+x.label+')':''),true);
     fechoCodRelsDe(x).forEach(rel=>{const cr=String(rel.codigo||'').trim();if(cr&&!sem.has(cr))add(cr,rel.descricao||'Documento relacionado',true);});});
@@ -5376,7 +5376,7 @@ function fxrCodigosHTML(e,r,ri,sub){
   const E=dpzEsc,ro=sub?'disabled':'';r.docs=r.docs||[];
   /* um código escrito à mão que já vem do bloco 1 não se repete */
   const auto=new Set(fxrCodigosEfetivos(e,{...r,docs:[]}).map(x=>x.codigo));
-  if(!sub&&String(r.codDPA||'').trim()&&String(r.codDPA).trim()===String((fxrEscsDe(e)[0].proc||{}).codDeposito||'').trim())r.codDPA='';
+  if(!FXR_COD_MANUAL&&!sub&&String(r.codDPA||'').trim()&&String(r.codDPA).trim()===String((fxrEscsDe(e)[0].proc||{}).codDeposito||'').trim())r.codDPA='';
   if(!sub)r.docs=r.docs.filter(d=>{const cd=String(d.codigo||'').trim();return!cd||!auto.has(cd);});
   const efet=fxrCodigosEfetivos(e,r),sug=sub?[]:fxrSugestoes(e,r);
   const linhas=r.docs.map((d,di)=>String(d.codigo||'').trim()?'':`<div style="display:grid;grid-template-columns:190px 1fr 24px;gap:.3rem;margin:.22rem 0">
@@ -5384,7 +5384,7 @@ function fxrCodigosHTML(e,r,ri,sub){
       <input class="form-input" style="padding:3px 6px;font-size:12px" value="${E(d.descricao||'')}" placeholder="O que é (distrate, procuração…)" ${ro} oninput="fxrSet(${ri},'docs.${di}.descricao',this.value)">
       <button class="btn btn-sm" style="padding:1px 5px;color:var(--red)" onclick="fxrDel(${ri},'docs',${di})">×</button></div>`).join('');
   const chip=x=>`<span style="display:inline-flex;align-items:center;gap:.3rem;background:#fff;border:1px solid #CFE3D6;border-radius:6px;padding:2px 4px 2px 7px;margin:.15rem .3rem .15rem 0;font-size:12px">
-      <b style="font-family:'DM Mono',monospace;font-weight:500">${E(x.codigo)}</b><span style="color:var(--text-muted)">${E(x.descricao||'documento')}${x.auto?'':' · escrito aqui'}</span>
+      <b style="font-family:'DM Mono',monospace;font-weight:500">${E(x.codigo)}</b><span style="color:var(--text-muted)">${x.descricao==='principal'?'código do registo':E(x.descricao||'documento')+(x.auto?'':' · escrito aqui')}</span>
       ${sub?'':`<button class="btn btn-sm" style="padding:0 5px;font-size:11px;color:var(--red)" title="Tirar deste registo" onclick="fxrTirarCod(${ri},'${E(x.codigo)}')">×</button>`}</span>`;
   return `<div id="fxr-cods-${ri}"><div style="font-size:11.5px;margin:.4rem 0 .1rem;padding:.35rem .5rem;border-radius:6px;background:${efet.length?'#EEF6F0':'#FFF7E6'}">${efet.length
       ?'<div style="margin-bottom:.15rem"><b>Vão neste registo</b> <span style="color:var(--text-muted)">— os do bloco 1 entram sozinhos</span></div>'+efet.map(chip).join('')
@@ -5463,7 +5463,7 @@ function fxrBloco(e0){
       <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap">
         <div style="display:flex;gap:.5rem;align-items:center"><input class="form-input" style="padding:3px 6px;font-size:12.5px;font-weight:600;width:150px" value="${E(r.titulo||'')}" ${ro} oninput="${P}'titulo',this.value)"> ${pill}</div>
         <div style="display:flex;gap:.35rem;align-items:center"><span style="font-size:11px;color:var(--text-muted)">Código de depósito</span>
-          ${FXR_COD_MANUAL?inp(r.codDPA,`${ro} oninput="${P}'codDPA',this.value.trim())"`,'170px',codPrinc?'= '+codPrinc:'quando o tiver')
+          ${FXR_COD_MANUAL?inp(r.codDPA,`${ro} oninput="${P}'codDPA',this.value.trim())" onchange="fechoRender()" title="Ao preencher este código e Gravar, o registo entra no Portal Registos com os códigos todos"`,'170px','para entrar no Portal Registos')
             :codPrinc?`<b style="font-family:'DM Mono',monospace;font-size:12px" title="Vem do «Código do depósito» do bloco 1">${E(codPrinc)}</b>`
             :`<span style="font-size:11.5px;color:#92400E" title="O registo só aparece no Portal Registos quando o «Código do depósito» do bloco 1 estiver preenchido${gt.faltam.length>1?' em todas as escrituras ligadas':''}">falta no bloco 1${fxrLigadas()?': '+E(gt.faltam.join(', ')):''}</span>`}
           ${r.pedidoId||sub?'':`<button class="btn btn-sm" style="padding:1px 6px" title="Voltar a preencher com os dados do gerador e do bloco 1 (apaga o que escreveu neste registo)" onclick="fxrRepreencher(${ri})">↻ Preencher</button>`}
@@ -5497,7 +5497,7 @@ async function fxrSincronizar(){
       let ant={},f0={};
       if(r.pedidoId){try{const it=await graphGet(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items/${r.pedidoId}?$expand=fields`);f0=it.fields||{};ant=JSON.parse(f0.AtosJSON||'{}');}catch(_){ant={};}
         if(f0.EstadoPedido==='Submetido'){r.estado='Submetido';continue;}}
-      const efet=fxrCodigosEfetivos(e,r);const cod=fxrCodGatilho(e,r).cod||(escs.some(x=>String((x.proc||{}).codDeposito||'').trim()===String(ant.codDPA||'').trim()&&String(ant.codDPA||'').trim())?String(ant.codDPA).trim():'');
+      const efet=fxrCodigosEfetivos(e,r);const cod=fxrCodGatilho(e,r).cod||(FXR_COD_MANUAL?String(ant.codDPA||'').trim():'')||(escs.some(x=>String((x.proc||{}).codDeposito||'').trim()===String(ant.codDPA||'').trim()&&String(ant.codDPA||'').trim())?String(ant.codDPA).trim():'');
       /* escrituras ligadas: «Processo X e Processo Y» no pedido de pagamento dos registos */
       const procs=escs.map(x=>String((x.proc||{}).numProcesso||'').trim()).filter(Boolean);
       const m=Object.assign({},ant,{dataDoc:ant.dataDoc||e.dia||dpzDiaPasta(FECHO.nome),tipoEsc:(e.proc||{}).entidade==='CGD'?'CGD':'Particular',ref:FECHO.nome,
