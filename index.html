@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-04.2">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-04.3">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -5327,12 +5327,14 @@ async function fxrCarregar(){
     c.ordem.forEach(k=>{const e=c.esc[k];if(!e.registoId)return;if(fxrLigadas()&&k!==c.ordem[0])return;const regs=fxrRegs(e);
       const meus=todos.filter(p=>String(p.EscrituraId||'')===String(e.registoId));
       meus.forEach(p=>{let m={};try{m=JSON.parse(p.AtosJSON||'{}');}catch(_){}
-        let r=regs.find(x=>String(x.pedidoId||'')===p.id);
+        let r=regs.find(x=>String(x.pedidoId||'')===p.id)||(m.fxUid?regs.find(x=>!x.pedidoId&&x.uid===m.fxUid):null)
+          ||regs.find(x=>!x.pedidoId&&(x.titulo||'')===(p.Title||'')&&JSON.stringify(x.atos||[])===JSON.stringify(m.atos||[]));
         if(!r){const vazio=regs.find(x=>!x.pedidoId&&!(x.atos||[]).length);if(vazio)r=vazio;else{r={uid:fxrId()};regs.push(r);}r.pedidoId=p.id;}
         const pr0=String((fxrEscsDe(e)[0].proc||{}).codDeposito||'').trim();
         Object.assign(r,{titulo:p.Title||r.titulo||'Registo',codDPA:FXR_COD_MANUAL?(m.codDPA||''):((m.codDPA&&m.codDPA!==pr0)?m.codDPA:''),docs:m.docs||[],predios:m.predios||[],atos:m.atos||[],isencao:m.isencao||'nao',isencaoTipo:m.isencaoTipo||'',isencaoOutra:m.isencaoOutra||'',estado:p.EstadoPedido||'',_porLer:false});});
       /* pedidos apagados no Registo de escrituras */
-      e.regs=regs.filter(r=>!r.pedidoId||meus.some(p=>p.id===String(r.pedidoId))||r._porLer);
+      e.regs=regs.filter(r=>!r.pedidoId||meus.some(p=>p.id===String(r.pedidoId))||r._porLer)
+        .filter((r,i,a)=>!r.pedidoId||a.findIndex(x=>String(x.pedidoId||'')===String(r.pedidoId))===i);
       if(!e.regs.length)e.regs=[fxrNovoReg(e,0)];});
     if(!FECHO.sujo)FECHO.base=JSON.parse(JSON.stringify(c));   /* o que veio dos pedidos não conta como alteração por gravar */
     fechoRender();
@@ -5431,7 +5433,12 @@ function fxrRepreencher(ri){const e=fxrDono(fechoEsc()),r=e.regs[ri];
   if(!n.atos.length&&!n.predios.length)showToast('Não há dados do gerador nem prédios no bloco 1 para esta escritura — preencha à mão.','error');}
 function fxrNovoRegisto(){const e=fxrDono(fechoEsc());const regs=fxrRegs(e);regs.push({uid:fxrId(),titulo:`Registo ${regs.length+1}`,pedidoId:null,codDPA:'',predios:fxrPrediosDe(e),atos:[]});FECHO.sujo=true;fechoRender();}
 function fxrApagarRegisto(ri){const e=fxrDono(fechoEsc()),r=e.regs[ri];
-  if(r.pedidoId){showToast('Este registo já existe no Registo de escrituras — apague-o lá («Eliminar»), para não ficar o pedido perdido.','error');return;}
+  if(r.pedidoId){if(r.estado==='Submetido'){showToast('Já foi submetido — não se apaga.','error');return;}
+    if(!confirm(`Apagar «${r.titulo}» (também do Portal Registos)?`))return;
+    (async()=>{try{const L=await fechoListaPed();await cprGraphDelete(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items/${r.pedidoId}`);
+      e.regs.splice(ri,1);if(!e.regs.length)e.regs=[fxrNovoReg(e,0)];await etqDadoGravar('ESCRITURAS',FECHO.pastaId,FECHO.nome,'deposito',FECHO.cont);
+      FECHO.base=JSON.parse(JSON.stringify(FECHO.cont));fechoRender();showToast('Registo apagado.','success');}
+      catch(err){showToast('Não consegui apagar: '+err.message,'error');}})();return;}
   if(!confirm(`Tirar «${r.titulo}»?`))return;e.regs.splice(ri,1);FECHO.sujo=true;fechoRender();}
 function fxrIsencaoHTML(r,ri,sub){const E=dpzEsc,ro=sub?'disabled':'',is=r.isencao==='outras';
   const rad=(v,t)=>`<label style="display:inline-flex;gap:.3rem;align-items:center;margin-right:.9rem;font-size:12.5px"><input type="radio" name="fxr-isen-${ri}" ${ro} ${(r.isencao||'nao')===v?'checked':''} onchange="fxrSet(${ri},'isencao','${v}');if('${v}'==='nao'){fxrSet(${ri},'isencaoTipo','');fxrSet(${ri},'isencaoOutra','');}fechoRender()">${t}</label>`;
@@ -5510,6 +5517,13 @@ async function fxrSincronizar(){
   if(!FECHO_REGISTOS_V2)return 0;
   const c=FECHO.cont;let L=null,criados=0;const faltas=[];
   const lig=fxrLigadas();
+  /* (04/12/2026) Contra registos repetidos: antes de criar, procura um pedido desta escritura que já exista
+     (o mesmo registo do Fecho — fxUid — ou com o mesmo nome) e que nenhum outro registo use. */
+  const idsPasta=c.ordem.map(k=>String(c.esc[k].registoId||'')).filter(Boolean);let PEDS=null;
+  const usados=new Set();c.ordem.forEach(k=>(c.esc[k].regs||[]).forEach(r=>{if(r.pedidoId)usados.add(String(r.pedidoId));}));
+  const pedsPasta=async()=>{if(PEDS)return PEDS;L=L||await fechoListaPed();
+    const t=await graphGetAll(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items?$expand=fields&$top=500`);
+    PEDS=(t.value||[]).map(i=>({id:String(i.id),...(i.fields||{})})).filter(p=>idsPasta.includes(String(p.EscrituraId||'')));return PEDS;};
   for(const k of c.ordem){const e=c.esc[k];if(!e.regs||!e.registoId)continue;if(lig&&k!==c.ordem[0])continue;
     const escs=fxrEscsDe(e);
     for(const [ri,r] of e.regs.entries()){
@@ -5518,6 +5532,10 @@ async function fxrSincronizar(){
       /* (02/12/2026) sem os valores (e a isenção escolhida) não vai para o Registo de escrituras */
       r._faltas=fxrFaltas(r,e);if(r._faltas.length){faltas.push(`${r.titulo||'Registo '+(ri+1)}: ${r._faltas.join(', ')}`);continue;}
       L=L||await fechoListaPed();
+      if(!r.pedidoId){try{const P=await pedsPasta();const meu=p=>String(p.EscrituraId||'')===String(e.registoId);
+        const uidDe=p=>{try{return JSON.parse(p.AtosJSON||'{}').fxUid||'';}catch(_){return'';}};
+        const cand=P.find(p=>meu(p)&&!usados.has(p.id)&&uidDe(p)&&uidDe(p)===r.uid)||P.find(p=>meu(p)&&!usados.has(p.id)&&p.EstadoPedido!=='Submetido'&&(p.Title||'')===(r.titulo||`Registo ${ri+1}`));
+        if(cand){r.pedidoId=cand.id;usados.add(cand.id);criados++;}}catch(err){console.warn('[Fecho] procurar pedido:',err);}}
       let ant={},f0={};
       if(r.pedidoId){try{const it=await graphGet(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items/${r.pedidoId}?$expand=fields`);f0=it.fields||{};ant=JSON.parse(f0.AtosJSON||'{}');}catch(_){ant={};}
         if(f0.EstadoPedido==='Submetido'){r.estado='Submetido';continue;}}
@@ -5526,11 +5544,11 @@ async function fxrSincronizar(){
       const procs=escs.map(x=>fxProcDe(x)).filter(Boolean);
       const m=Object.assign({},ant,{dataDoc:ant.dataDoc||e.dia||dpzDiaPasta(FECHO.nome),tipoEsc:(e.proc||{}).entidade==='CGD'?'CGD':'Particular',ref:FECHO.nome,
         processo:procs.length?procs.join(' e # '):(ant.processo||''),cliente:(e.sujeito||{}).nome||dpzCliente(FECHO.nome),codDPA:cod,predios:r.predios||[],atos:r.atos||[],
-        isencao:r.isencao||'nao',isencaoTipo:r.isencao==='outras'?(r.isencaoTipo||''):'',isencaoOutra:r.isencao==='outras'&&r.isencaoTipo==='outra'?(r.isencaoOutra||''):''});
+        isencao:r.isencao||'nao',isencaoTipo:r.isencao==='outras'?(r.isencaoTipo||''):'',isencaoOutra:r.isencao==='outras'&&r.isencaoTipo==='outra'?(r.isencaoOutra||''):'',fxUid:r.uid||''});
       const regime=m.isencao==='outras'?'Isento':'Normal';
       m.docs=efet.filter(x=>x.codigo!==cod).map(x=>({id:((r.docs||[]).find(d=>String(d.codigo||'').trim()===x.codigo)||{}).id||fxrId(),codigo:x.codigo,descricao:x.descricao||''}));
       /* os códigos de depósito das outras escrituras ligadas entram como documentos do pedido */
-      if(lig&&ri===0){escs.slice(1).forEach(x=>{const cd=String((x.proc||{}).codDeposito||'').trim();
+      if(!FXR_COD_MANUAL&&lig&&ri===0){escs.slice(1).forEach(x=>{const cd=String((x.proc||{}).codDeposito||'').trim();
         if(cd&&cd!==m.codDPA&&!m.docs.some(d=>String(d.codigo||'').trim()===cd))m.docs.push({id:fxrId(),codigo:cd,descricao:'Documento Particular Autenticado'+(x.label?' ('+x.label+')':'')});});}
       const cods=[m.codDPA,...(m.docs||[]).map(x=>x.codigo)].filter(Boolean).join(' · ');
       /* valor do pedido: como o Registo de escrituras grava (referência MB, se já houver; senão o total) */
@@ -5538,14 +5556,23 @@ async function fxrSincronizar(){
       if(!r.pedidoId){
         const n=await graphPost(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items`,{fields:{Title:r.titulo||`Registo ${ri+1}`,EscrituraId:parseInt(e.registoId)||0,
           Cliente:m.cliente,Regime:regime,EstadoPedido:'Por submeter',CodigosUsar:cods,ValorPedido:valPed,AtosJSON:JSON.stringify(m)}});
-        if(n&&n.id){r.pedidoId=String(n.id);criados++;}
+        if(n&&n.id){r.pedidoId=String(n.id);usados.add(r.pedidoId);criados++;}
       }else if(JSON.stringify({a:ant.atos,p:ant.predios,c:ant.codDPA||'',d:ant.docs||[],pr:ant.processo||'',i:[ant.isencao||'nao',ant.isencaoTipo||'',ant.isencaoOutra||'']})!==JSON.stringify({a:m.atos,p:m.predios,c:m.codDPA||'',d:m.docs,pr:m.processo||'',i:[m.isencao,m.isencaoTipo,m.isencaoOutra]})||(f0.Title||'')!==(r.titulo||'')||(f0.Regime||'Normal')!==regime){
         await graphPatch(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items/${r.pedidoId}/fields`,{Title:r.titulo||f0.Title,AtosJSON:JSON.stringify(m),CodigosUsar:cods,ValorPedido:valPed,Regime:regime,EscrituraId:parseInt(e.registoId)||0});
       }
       r.codDPA=r.codDPA||'';
     }}
+  let tirados=0;
+  try{if(PEDS||lig){const P=await pedsPasta();const dono=c.esc[c.ordem[0]];
+      const chave=p=>{try{const m=JSON.parse(p.AtosJSON||'{}');return JSON.stringify([String(p.EscrituraId||''),m.atos||[],m.predios||[]]);}catch(_){return'';}};
+      const usadosConteudo=new Set(P.filter(p=>usados.has(p.id)).map(chave));
+      for(const p of P){if(usados.has(p.id)||p.EstadoPedido==='Submetido')continue;
+        const daOutraLigada=lig&&String(p.EscrituraId||'')!==String(dono.registoId||'');
+        if(daOutraLigada||usadosConteudo.has(chave(p))){await cprGraphDelete(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items/${p.id}`);tirados++;}}}}
+  catch(err){console.warn('[Fecho] repetidos:',err);}
+  if(tirados)showToast(tirados===1?'Tirei 1 registo repetido do Portal Registos.':`Tirei ${tirados} registos repetidos do Portal Registos.`,'success');
   if(criados){await etqDadoGravar('ESCRITURAS',FECHO.pastaId,FECHO.nome,'deposito',c);FECHO.base=JSON.parse(JSON.stringify(c));
-    showToast(criados===1?'Registo criado no Registo de escrituras.':`${criados} registos criados no Registo de escrituras.`,'success');}
+    if(!tirados)showToast(criados===1?'Registo criado no Registo de escrituras.':`${criados} registos criados no Registo de escrituras.`,'success');}
   if(faltas.length){fechoRender();const er=new Error(faltas.join(' | '));er.fxrFaltas=true;throw er;}
   return criados;
 }
