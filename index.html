@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-03.9">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-04.1">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -4338,7 +4338,7 @@ function fechoRender(msg){
   /* As escrituras da pasta aparecem nos blocos 1 e 2; o «+» de qualquer um junta mais uma
      (mais um depósito = mais uma linha no Registo de escrituras). */
   const chips=(mais,rot)=>`<span style="display:inline-flex;gap:.35rem;flex-wrap:wrap;font-weight:400" onclick="event.stopPropagation()">${c.ordem.map(k=>{const x=c.esc[k];const s1=dpzEstado({v:2,esc:{a:x}},FECHO.nome);
-      return `<button class="fx-tab${k===FECHO.k?' on':''}" onclick="fechoTab('${k}')"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;${(DPZ_COR[s1]||'').replace(/color:[^;]+/,'')};border:1px solid #bbb"></span>${dpzEsc(x.label)}${x.proc&&x.proc.entidade?` · ${dpzEsc(x.proc.entidade)}`:''}${c.ordem.length>1&&fxFaltasEsc(x).length?`<span style="color:#DC2626;margin-left:4px" title="Falta: ${dpzEsc(fxFaltasEsc(x).join(', '))}">●</span>`:''}</button>`;}).join('')}
+      return `<button class="fx-tab${k===FECHO.k?' on':''}" onclick="fechoTab('${k}')"${c.ordem.length>1?` draggable="true" title="Arraste para mudar a ordem" ondragstart="event.dataTransfer.setData('text/plain','${k}');event.dataTransfer.effectAllowed='move'" ondragover="event.preventDefault()" ondrop="event.preventDefault();fechoMoverEsc(event.dataTransfer.getData('text/plain'),'${k}')"`:''}><span style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;${(DPZ_COR[s1]||'').replace(/color:[^;]+/,'')};border:1px solid #bbb"></span>${dpzEsc(x.label)}${x.proc&&x.proc.entidade?` · ${dpzEsc(x.proc.entidade)}`:''}${c.ordem.length>1&&fxFaltasEsc(x).length?`<span style="color:#DC2626;margin-left:4px" title="Falta: ${dpzEsc(fxFaltasEsc(x).join(', '))}">●</span>`:''}</button>`;}).join('')}
       <button class="btn btn-sm fx-c" title="${rot}" onclick="fechoNovaEscritura()">${mais}</button>
       <button class="btn btn-sm fx-c" style="color:var(--text-muted)" title="Mudar o nome desta escritura" onclick="fechoRenomear()">✏️</button>
       ${c.ordem.length>1?`<button class="btn btn-sm fx-c" style="color:var(--red)" title="Tirar esta escritura (a selecionada) desta pasta" onclick="fechoRemoverEscritura()">✕ Tirar</button>`:''}</span>`;
@@ -4431,7 +4431,7 @@ async function fechoTab(k){
 }
 function fechoNovaEscritura(){if(FECHO.regSujo&&!confirm('A ficha do Registo desta escritura tem alterações por gravar. Continuar sem gravar?'))return;FECHO.regSujo=false;const t=prompt('Nome da escritura (ex.: Mútuo obras):');if(!t)return;
   const k='e'+Date.now().toString(36);FECHO.cont.esc[k]=dpzNovaEsc(t.trim(),'',dpzDiaPasta(FECHO.nome));FECHO.cont.esc[k].labelManual=true;FECHO.cont.esc[k].sujeito={nome:dpzCliente(FECHO.nome)};fxCopiarDados(FECHO.cont.esc[k],fechoEsc()||FECHO.cont.esc[FECHO.cont.ordem[0]]);FECHO.cont.ordem.push(k);FECHO.k=k;FECHO.sujo=true;FECHO.abertos[1]=true;fechoRender();
-  showToast('Cliente, prédios, matrizes e contactos passaram para esta escritura. Preencha o que está a vermelho e Grave — cria as linhas no Registo de escrituras com números seguidos.','success');}
+  }
 /* (02/12/2026) Mais uma escritura na mesma pasta: leva os dados comuns da outra (cliente, prédios,
    matrizes, contactos, entidade, código da certidão predial, finalidade, pagamento). Só preenche o que
    está vazio. Não leva o que é de cada escritura: produto, n.º de processo, código de depósito, valores. */
@@ -4454,6 +4454,12 @@ function fxCopiarDados(d,o){if(!d||!o||d===o)return 0;let n=0;const cp=x=>JSON.p
 function fechoCopiarDaOutra(k){const d=fechoEsc(),o=FECHO.cont.esc[k];const n=fxCopiarDados(d,o);
   if(n){FECHO.sujo=true;fechoRender();showToast(`Dados de «${o.label}» copiados para «${d.label}» (só o que estava vazio). Grave.`,'success');}
   else showToast('Não havia nada vazio para copiar.','');}
+/* (04/12/2026) Mudar a ordem das escrituras (arrastar o separador). A primeira é a que abre e, com as
+   escrituras ligadas, a que fica com os registos — que passam com ela. */
+function fechoMoverEsc(de,para){const c=FECHO.cont;if(!de||de===para||!c.esc[de]||!c.esc[para])return;
+  const d0=c.esc[c.ordem[0]];const o=c.ordem.filter(k=>k!==de);o.splice(o.indexOf(para)+(c.ordem.indexOf(de)<c.ordem.indexOf(para)?1:0),0,de);c.ordem=o;
+  const d1=c.esc[c.ordem[0]];if(c.regsLigados&&d0!==d1){const t=d1.regs;d1.regs=d0.regs;d0.regs=t||[];}
+  FECHO.sujo=true;fechoRender();}
 function fechoRenomear(){const e=fechoEsc();const t=prompt('Nome desta escritura:',e.label);if(t){e.label=t.trim();e.labelManual=true;FECHO.sujo=true;fechoRender();}}
 function fechoFechar(){if(FECHO&&(FECHO.sujo||FECHO.regSujo)&&!confirm('Há alterações por gravar. Fechar sem gravar?'))return;
   window.close();setTimeout(()=>{document.getElementById('fecho')?.remove();FECHO=null;},150);}
@@ -4482,7 +4488,7 @@ function fechoBlocoDeposito(e,eu){
       ${dpzCampo('N.º de ficha / prédio','predios.'+k+'.ficha')}${dpzCampo('Fração autónoma','predios.'+k+'.fracao')}</div>`).join('');
   const ger=FECHO.ger[FECHO.k];
   return `<div style="margin-top:.5rem">${e.depositadoEm?`<div style="font-size:11.5px;color:#1F5E3A;margin-bottom:.3rem">✓ pedido de pagamento enviado ${new Date(e.depositadoEm).toLocaleString('pt-PT',{dateStyle:'short',timeStyle:'short'})}</div>`:''}
-    ${ger?`<div style="font-size:11px;color:var(--text-faint);margin-bottom:.3rem">Sugestões do gerador (${dpzEsc(e.rascunho)}) nos campos que estavam vazios — confirma ou corrige.</div>`:''}
+
     <div class="fx-g2" style="display:grid;grid-template-columns:1fr 1fr;gap:1rem">
      <div>
       <div class="cond-block-title" style="margin-top:.2rem">Entidade autenticadora</div>
@@ -4528,7 +4534,7 @@ async function dpzEntidade(){
       window._dpzCfg=r&&r.ok?((await r.json()).deposito||{}):{};}catch(e){window._dpzCfg={};}}
   const c=window._dpzCfg;const rot={nome:'Nome',email:'email',tipoDoc:'Tipo de documento',numDoc:'N.º do documento',qualidade:'Qualidade',domicilio:'Domicílio profissional',codPostal:'Código postal',localidade:'Localidade',telemovel:'Telemóvel',nif:'NIF / NIPC'};
   const el2=document.getElementById('dpz-ent');if(!el2)return;
-  if(!Object.keys(c).length){el2.innerHTML='Acrescenta o bloco «deposito» ao CONFIG_LBC.json (Templates) para os teus dados aparecerem aqui.';return;}
+  if(!Object.keys(c).length){el2.innerHTML='';return;}
   el2.innerHTML=Object.entries(rot).filter(([k])=>c[k]).map(([k,t])=>`<div class="fx-l"><span class="fx-r">${t}</span><span style="flex:1;font-size:12.5px;color:var(--text)">${dpzEsc(c[k])}</span><button class="btn btn-sm fx-c" onclick="dpzCopiar(window._dpzCfg['${k}'],this)">Copiar</button></div>`).join('');
 }
 function dpzNovo(){const i=document.getElementById('dpz-novo');const t=(i?.value||'').trim();if(!t)return;
@@ -4938,7 +4944,9 @@ function fxPredioPara(e){
    («Pagamento Registos Processo # 4444444/2026 e # 5555555/2026 _ CLIENTE»). As outras ficam com o seu. */
 const fxProcJunto=v=>/\s+e\s+#\s*/.test(String(v||''));
 function fxProcCombinado(e){try{if(!(FECHO&&FECHO.cont&&fxrLigadas()))return'';const c=FECHO.cont;if(e!==c.esc[c.ordem[0]])return'';
-  const ps=c.ordem.map(k=>String((c.esc[k].proc||{}).numProcesso||'').trim()).filter(Boolean);return ps.length>1?ps.join(' e # '):'';}catch(_){return'';}}
+  const ps=c.ordem.map(k=>{const x=c.esc[k];let v=String((x.proc||{}).numProcesso||'').trim();
+    if(!v&&x.registoId){const it=(todosRegistosReg||[]).find(i=>String(i.id)===String(x.registoId));const w=String((it&&it[F.numProcesso])||'').trim();if(w&&!fxProcJunto(w))v=w;}
+    return v;}).filter(Boolean);return ps.length>1?ps.join(' e # '):'';}catch(_){return'';}}
 function fxParaRegisto(e,it){
   const b={};const pAlt=fxPredioPara(e);const reg=dpzRegDe(pAlt?{...e,predios:[pAlt]}:e);
   {const pc=fxProcCombinado(e);if(pc)reg.numProcesso=pc;}
@@ -5086,7 +5094,7 @@ function fechoValoresHTML(e){if(!fechoPodeTudo())return'';const v=e.valores=e.va
     <span style="color:var(--text-muted)">Val. serviço €</span>${inp('servico',pad!=null?fxEur2(pad):'0,00')}
     <span style="color:var(--text-muted)">Val. procurador €</span>${inp('proc','0,00')}
     <span style="color:var(--text-muted)">Procurador a pagar</span><select class="form-select" style="padding:2px 6px;font-size:12px;width:auto" onchange="fechoEsc().valores.procPago=this.value;FECHO.sujo=true;fechoRender()"><option value="">—</option>${nomes.map(n=>`<option${n===v.procPago?' selected':''}>${dpzEsc(n)}</option>`).join('')}</select>
-    <span style="color:var(--text-faint);font-size:11px">margem ${fxEur2((serv||0)-proc)} € (sem suprimento) · passa ao Gravar</span>
+    <span style="color:var(--text-faint);font-size:11px">margem ${fxEur2((serv||0)-proc)} €</span>
     ${proc>0&&!v.procPago?'<span style="font-size:11px;color:#92400E">indique o procurador a pagar</span>':''}</div>`;}
 function fechoBlocoRegistoLigacao(e){
   const i=e.registoId&&typeof todosRegistosReg!=='undefined'?(todosRegistosReg||[]).find(x=>String(x.id)===String(e.registoId)):null;
@@ -5101,7 +5109,7 @@ function fechoBlocoRegistoLigacao(e){
         ${lin('N.º processo',val('numProcesso'))}${lin('Código de depósito',val('codDeposito'))}${lin('Prédio',val('predio'))}${lin('Concelho',val('concelho'))}</div>
       <div style="display:flex;gap:.4rem;align-items:center;margin-top:.35rem;font-size:12px"><span style="color:var(--text-muted)">Estado do pagamento:</span>
         <select class="form-select" style="padding:2px 6px;font-size:12px;width:auto" onchange="fechoEsc().pago=this.value;FECHO.sujo=true">${['','Pago','Não pago'].map(o=>`<option value="${o}"${(e.pago||val('pago'))===o?' selected':''}>${o?(o==='Pago'?'✓ Pago':'✗ Não pago'):'—'}</option>`).join('')}</select>
-        <span style="color:var(--text-faint);font-size:11px">passa para o Registo ao Gravar</span></div>${fechoValoresHTML(e)}`
+</div>${fechoValoresHTML(e)}`
       :e.registoId?`<div style="font-size:12.5px;color:#92400E">Ligada à linha ${dpzEsc(e.registoId)} do Registo de escrituras, que não encontrei — pode ter sido apagada.</div>`
       :`<div style="font-size:12.5px;color:#92400E">Esta escritura ainda não está no Registo de escrituras — é criada aqui, ao <b>Gravar</b>, com os dados deste Fecho.</div>${fechoValoresHTML(e)}`}
     <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.55rem;align-items:center">
@@ -5353,7 +5361,7 @@ function fxrCodigosEfetivos(e,r){
   const prMan=FXR_COD_MANUAL?String(r.codDPA||'').trim():'',pr0=String((escs[0].proc||{}).codDeposito||'').trim();
   if(prMan)add(prMan,'principal');else if(!FXR_COD_MANUAL&&pr0&&!sem.has(pr0))add(pr0,'principal',true);
   escs.forEach((x,xi)=>{const cd=String((x.proc||{}).codDeposito||'').trim();
-    if(cd&&!sem.has(cd))add(cd,'Documento Particular Autenticado'+(x.label?' ('+x.label+')':''),true);
+    if(!FXR_COD_MANUAL&&cd&&!sem.has(cd))add(cd,'Documento Particular Autenticado'+(x.label?' ('+x.label+')':''),true);
     fechoCodRelsDe(x).forEach(rel=>{const cr=String(rel.codigo||'').trim();if(cr&&!sem.has(cr))add(cr,rel.descricao||'Documento relacionado',true);});});
   (r.docs||[]).forEach(d=>add(d.codigo,d.descricao||''));
   return out;
@@ -5386,9 +5394,9 @@ function fxrCodigosHTML(e,r,ri,sub){
   const chip=x=>`<span style="display:inline-flex;align-items:center;gap:.3rem;background:#fff;border:1px solid #CFE3D6;border-radius:6px;padding:2px 4px 2px 7px;margin:.15rem .3rem .15rem 0;font-size:12px">
       <b style="font-family:'DM Mono',monospace;font-weight:500">${E(x.codigo)}</b><span style="color:var(--text-muted)">${x.descricao==='principal'?'código do registo':E(x.descricao||'documento')+(x.auto?'':' · escrito aqui')}</span>
       ${sub?'':`<button class="btn btn-sm" style="padding:0 5px;font-size:11px;color:var(--red)" title="Tirar deste registo" onclick="fxrTirarCod(${ri},'${E(x.codigo)}')">×</button>`}</span>`;
-  return `<div id="fxr-cods-${ri}"><div style="font-size:11.5px;margin:.4rem 0 .1rem;padding:.35rem .5rem;border-radius:6px;background:${efet.length?'#EEF6F0':'#FFF7E6'}">${efet.length
-      ?'<div style="margin-bottom:.15rem"><b>Vão neste registo</b> <span style="color:var(--text-muted)">— os do bloco 1 entram sozinhos</span></div>'+efet.map(chip).join('')
-      :'<span style="color:#92400E">Ainda sem código de depósito — escreva-o no bloco 1 (Código do depósito). A Isa só vê este registo quando tiver um.</span>'}
+  return `<div id="fxr-cods-${ri}"><div style="font-size:11.5px;margin:.4rem 0 .1rem;padding:.35rem .5rem;border-radius:6px;background:${efet.length?'#EEF6F0':'var(--surface2)'}">${efet.length
+      ?'<div style="margin-bottom:.15rem"><b>Vão neste registo</b></div>'+efet.map(chip).join('')
+      :'<span style="color:var(--text-faint)">Sem códigos.</span>'}
     ${linhas}
     ${sub?'':`<div style="display:flex;gap:.3rem;flex-wrap:wrap;align-items:center;margin-top:.2rem"><button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="fxrAdd(${ri},'docs',{id:fxrId(),codigo:'',descricao:''})">+ outro código</button>
       ${sug.map(x=>`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px;border-style:dashed" title="Juntar este código" onclick='fxrPorCod(${ri},${JSON.stringify(x.codigo).replace(/'/g,"&#39;")},${JSON.stringify(x.descricao).replace(/'/g,"&#39;")})'>+ ${E(x.codigo)} · ${E(x.descricao)}</button>`).join('')}</div>`}</div></div>`;
@@ -5424,7 +5432,7 @@ function fxrBloco(e0){
   const procs=fxrEscsDe(e).map(x=>(x.proc||{}).numProcesso).filter(Boolean);
   const barraLig=c.ordem.length>1?`<div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:.3rem 0;padding:.4rem .6rem;border-radius:8px;background:${lig?'#EEF6F0':'var(--surface2)'}">
       <button class="btn btn-sm" onclick="fxrLigar()">${lig?'🔗 Desligar escrituras':'🔗 Ligar escrituras num só registo'}</button>
-      <span style="font-size:11.5px;color:var(--text-muted)">${lig?`Registos comuns a ${E(nomes.join(' + '))} · pedido de pagamento com ${procs.length?E(procs.map(x=>'Processo '+x).join(' e ')):'os n.º de processo de todas (ainda por preencher)'}`:`Esta pasta tem ${nomes.length} escrituras (${E(nomes.join(' + '))}). Se os registos são os mesmos, ligue-as.`}</span></div>`:'';
+      <span style="font-size:11.5px;color:var(--text-muted)">${lig?`Registos comuns a ${E(nomes.join(' + '))}${procs.length?' · Processo # '+E(procs.join(' e # ')):''}`:''}</span></div>`:'';
   const inp=(v,on,w,ph,tp)=>`<input class="form-input" type="${tp||'text'}" style="padding:3px 6px;font-size:12px;${w?'width:'+w:''}" value="${E(v==null?'':v)}" placeholder="${ph||''}" ${on}>`;
   const sel=(v,ops,on,w)=>`<select class="form-select" style="padding:3px 5px;font-size:12px;${w?'width:'+w:''}" ${on}><option value="">—</option>${ops.map(o=>`<option${o===v?' selected':''}>${o}</option>`).join('')}</select>`;
   const lbl=t=>`<div style="font-size:10.5px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin:.45rem 0 .2rem">${t}</div>`;
@@ -5450,15 +5458,15 @@ function fxrBloco(e0){
       return`<div style="border:1px solid var(--border);border-radius:8px;padding:.45rem .6rem;margin:.35rem 0;background:var(--surface)">
         <div style="display:grid;grid-template-columns:1fr 120px 24px;gap:.35rem;align-items:center">
           <input class="form-input" list="fxr-factos" style="padding:3px 6px;font-size:12.5px;font-weight:600" value="${E(a.facto||'')}" placeholder="Facto a registar — escreva livremente (ex.: Aquisição Definitiva)" ${ro} onchange="${P}'${A}.facto',this.value,true);${P}'${A}.cancelamentos',/cancel/i.test(this.value),true)">
-          ${canc?'<span style="font-size:10.5px;color:var(--text-faint);text-align:center">valor nas AP ↓</span>':inp(a.valor,`${ro} oninput="${P}'${A}.valor',this.value);this.classList.toggle('fxr-falta',!this.value.trim())" onchange="this.value=fxNormValor(this.value);${P}'${A}.valor',this.value)"`,'','Valor €').replace('class="form-input"',`class="form-input${!sub&&fxrVazio(a.valor)?' fxr-falta':''}"`)}
+          ${canc?'<span></span>':inp(a.valor,`${ro} oninput="${P}'${A}.valor',this.value);this.classList.toggle('fxr-falta',!this.value.trim())" onchange="this.value=fxNormValor(this.value);${P}'${A}.valor',this.value)"`,'','Valor €').replace('class="form-input"',`class="form-input${!sub&&fxrVazio(a.valor)?' fxr-falta':''}"`)}
           ${sub?'':`<button class="btn btn-sm" style="padding:1px 5px;color:var(--red)" title="Tirar este ato" onclick="fxrDel(${ri},'atos',${ai})">×</button>`}</div>
         ${canc?lbl('Inscrições a cancelar — AP, data, o que se cancela e valor')+(cancs||'<div style="font-size:11.5px;color:var(--text-faint)">Nenhuma.</div>')+(sub?'':`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="fxrAdd(${ri},'${A}.cancs',{id:fxrId(),ap:'',data:'',facto:'hipoteca',valor:''})">+ AP a cancelar</button>`):''}
         ${lbl('Sujeitos')}${suj||'<div style="font-size:11.5px;color:var(--text-faint)">Nenhum.</div>'}
         ${sub?'':`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="fxrAdd(${ri},'${A}.sujeitos',fxrSuj('${canc?'Ativo':'Passivo'}'))">+ sujeito</button>`}</div>`;}).join('');
     const gt=fxrCodGatilho(e,r),codPrinc=gt.cod;
     const pill=sub?'<span style="font-size:11px;color:#166534">✓ submetido pela Isa — só leitura</span>'
-      :r.pedidoId?(codPrinc?'<span style="font-size:11px;color:#166534">no Portal Registos</span>':'<span style="font-size:11px;color:#92400E" title="A Isa só o vê quando tiver código de depósito">criado · sem código de depósito</span>')
-      :'<span style="font-size:11px;color:var(--text-faint)">cria-se ao Gravar</span>';
+      :r.pedidoId?(codPrinc?'<span style="font-size:11px;color:#166534">no Portal Registos</span>':'')
+      :'';
     return`<div class="fx-card" style="margin-top:.45rem">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap">
         <div style="display:flex;gap:.5rem;align-items:center"><input class="form-input" style="padding:3px 6px;font-size:12.5px;font-weight:600;width:150px" value="${E(r.titulo||'')}" ${ro} oninput="${P}'titulo',this.value)"> ${pill}</div>
@@ -5478,7 +5486,7 @@ function fxrBloco(e0){
       ${sub?'':`<div style="display:flex;gap:.35rem;flex-wrap:wrap;margin-top:.3rem">${[['Aquisição Definitiva','+ Aquisição'],['Hipoteca Voluntária Definitiva','+ Hipoteca'],['Cancelamento','+ Cancelamento de hipoteca'],['CancelOutro','+ Cancelamento (outro, em branco)'],['Outro','+ Outro registo (em branco)']].map(([f,t])=>`<button class="btn btn-sm" style="font-size:11px" onclick="fxrNovoAto(${ri},'${f}')">${t}</button>`).join('')}</div>`}
     </div>`;}).join('');
   return barraLig+`<datalist id="fxr-factos">${FXR_FACTOS.map(f=>`<option value="${f}">`).join('')}</datalist>
-    <div style="font-size:11.5px;color:var(--text-muted);margin:.3rem 0">Vem do gerador; corrija o que for preciso. Ao <b>Gravar</b> cria a linha no Registo de escrituras e os registos («+ Registo»). A Isa só os vê quando tiverem código de depósito.</div>
+    <div style="display:none"></div>
     ${corpo}<button class="btn btn-sm" style="margin-top:.45rem" onclick="fxrNovoRegisto()">+ Registo</button>`;
 }
 /* Gravar: cria/atualiza os pedidos (RegistoPedidos) desta pasta. */
