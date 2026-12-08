@@ -184,7 +184,7 @@ body.doc-oculto .pane-form{max-width:none;width:100%;border-right:none}
     <a class="back-btn" href="index.html">‹ Portal</a>
     <span class="page-title">Gerador CT Compra e Venda Imóveis</span>
     <span class="tipo-contrato" id="tipo-badge">—</span>
-    <span class="page-sub">piloto · v2026-11-25.2</span>
+    <span class="page-sub">piloto · v2026-12-08.1</span>
   </div>
   <div class="topbar-actions">
     <button class="btn btn-sm" onclick="document.body.classList.toggle('doc-oculto')">◫ Documento</button>
@@ -10301,9 +10301,11 @@ function abrirModalComunicacao(){
   const fraseDocs=soHipoteca
     ? `Todos os documentos instrutórios deverão ser originais ou cópias devidamente certificadas (caderneta predial, certidão permanente do registo predial, habilitações de herdeiros e certidões de nascimento/casamento, quando aplicáveis).`
     : `Todos os documentos instrutórios deverão ser originais ou cópias devidamente certificadas (licença de utilização, certidão de isenção, habilitações de herdeiros, certidões de nascimento/casamento e imposto do selo). Deverão ainda fazer-se acompanhar das guias de liquidação de IMT/IS impressas.`;
+  /* (08/12/2026) ⚠ Só na compra e venda (CV e CVMH): comprovativos do sinal e do princípio de pagamento. */
+  const fraseSinal=atoEscolhido()==='cv'?` Deverão também apresentar os comprovativos de pagamento do sinal e do princípio de pagamento, caso tenham existido.`:'';
 
 
-  setProp('com-email-corpo','value',`Exmo(a). Sr(a). ${nome||'___'},\n\nNo seguimento do processo em curso, informamos que o contrato de ${t.nome} se encontra agendado para o dia ${data||'___'} pelas ______ horas no nosso escritório.\n\n${fraseOutorgantes}\n\n${fraseDocs}${assentosPorPedir.length?`\n\n⚠ Em falta, a requerer com urgência — certidão do assento de ${assentosPorPedir.join('; ')}.`:''}${fraseCheques}${blocoEscritorio()}\n\nPara qualquer esclarecimento, estamos ao dispor.\n\nCom os melhores cumprimentos,\nLBC Solicitadora`);
+  setProp('com-email-corpo','value',`Exmo(a). Sr(a). ${nome||'___'},\n\nNo seguimento do processo em curso, informamos que o contrato de ${t.nome} se encontra agendado para o dia ${data||'___'} pelas ______ horas no nosso escritório.\n\n${fraseOutorgantes}\n\n${fraseDocs}${fraseSinal}${assentosPorPedir.length?`\n\n⚠ Em falta, a requerer com urgência — certidão do assento de ${assentosPorPedir.join('; ')}.`:''}${fraseCheques}${blocoEscritorio()}\n\nPara qualquer esclarecimento, estamos ao dispor.\n\nCom os melhores cumprimentos,\nLBC Solicitadora`);
   setProp('com-wa-telefone','value','351');
   setProp('com-wa-mensagem','value',`Bom dia${nome?' '+nome:''},\n\nInformamos que o seu processo de ${t.nome} está em preparação para a escritura de ${data||'___'}.${comCaixa?`\n\nNota: os cheques para pagamento devem ser pedidos à agência 0297 da CGD (Rua da República, Évora), dando-nos conhecimento.`:''}\n\nQualquer dúvida, não hesite em contactar-nos.\n\nLBC Solicitadora`);
   comSetTab('email');
