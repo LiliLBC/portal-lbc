@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-04.3">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-08.1">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -22460,6 +22460,99 @@ function instalar(){
   if(ref&&ref.parentNode)ref.insertAdjacentElement('afterend',item);else document.querySelector('.nav-item')?.parentNode?.appendChild(item);
   if(typeof pageTitles!=='undefined')pageTitles.automovel='Registo automóvel';
   if(typeof window.nav==='function'){const _n=window.nav;window.nav=function(id,el){const r=_n.apply(this,arguments);if(id==='automovel'){if(!A)A=novo();render();}return r;};}
+}
+if(document.readyState!=='loading')instalar();else document.addEventListener('DOMContentLoaded',instalar);
+})();
+</script>
+<script>
+/* ══════════════════════════════════════════════════════════════════════════
+   📷 DESPESA RÁPIDA (08/12/2026) — no telemóvel, no momento do pagamento:
+   fotografa a fatura, valor, descrição, meio → grava como «Despesa empresa»,
+   «Com fatura», data de hoje. Usa o gravar normal da Caixa/Bancos (mesmo
+   upload para a biblioteca de faturas, pasta ano/mês, mesmas colunas).
+   ══════════════════════════════════════════════════════════════════════════ */
+(function(){
+'use strict';
+const $=id=>document.getElementById(id);
+const opcoes=id=>{const s=$(id);return s?s.innerHTML:'';};
+let FOTO=null;
+function montar(){
+  if($('dr-ov'))return;
+  const ov=document.createElement('div');ov.className='modal-overlay';ov.id='dr-ov';
+  ov.onclick=e=>{if(e.target===ov)drFechar();};
+  ov.innerHTML=`<div class="modal-box" style="max-width:420px">
+    <div style="font-weight:600;font-size:16px;margin-bottom:.8rem">Despesa</div>
+    <input type="file" id="dr-foto" accept="image/*,application/pdf" capture="environment" style="display:none" onchange="drFotoMudou(this)">
+    <button class="btn" id="dr-foto-btn" style="width:100%;padding:.9rem;font-size:15px;margin-bottom:.6rem" onclick="document.getElementById('dr-foto').click()">📷 Fotografar a fatura</button>
+    <div id="dr-prev" style="display:none;margin-bottom:.6rem;text-align:center"></div>
+    <div class="dr-l"><label>Valor (€, com IVA)</label><input class="form-input" id="dr-valor" type="number" inputmode="decimal" step="0.01" placeholder="0,00"></div>
+    <div class="dr-l"><label>Descrição</label><input class="form-input" id="dr-desc" placeholder="Fornecedor / o quê"></div>
+    <div class="dr-g">
+      <div class="dr-l"><label>Categoria</label><select class="form-select" id="dr-cat">${opcoes('cb-categoria')}</select></div>
+      <div class="dr-l"><label>IVA</label><select class="form-select" id="dr-iva"><option value="">—</option><option value="6">6%</option><option value="13">13%</option><option value="23" selected>23%</option></select></div>
+    </div>
+    <div class="dr-g">
+      <div class="dr-l"><label>Meio</label><select class="form-select" id="dr-meio">${opcoes('cb-meio')}</select></div>
+      <div class="dr-l"><label>Conta</label><select class="form-select" id="dr-conta">${opcoes('cb-conta')}</select></div>
+    </div>
+    <div class="dr-l"><label>Data</label><input class="form-input" id="dr-data" type="date"></div>
+    <div class="modal-actions" style="margin-top:.9rem"><button class="btn" style="flex:1" onclick="drFechar()">Cancelar</button>
+      <button class="btn btn-primary" id="dr-gravar" style="flex:2" onclick="drGravar()">Gravar</button></div>
+  </div>`;
+  document.body.appendChild(ov);
+  const st=document.createElement('style');st.textContent=`.dr-l{display:flex;flex-direction:column;gap:.2rem;margin-bottom:.55rem}
+.dr-l label{font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em}
+.dr-l .form-input,.dr-l .form-select{font-size:16px;padding:8px 10px}
+.dr-g{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+#dr-fab{position:fixed;right:16px;bottom:16px;z-index:900;width:56px;height:56px;border-radius:50%;border:none;background:var(--accent,#7C6FB0);color:#fff;font-size:24px;box-shadow:var(--shadow-md);display:none}
+@media(max-width:820px){body.dr-pode #dr-fab{display:block}}`;
+  document.head.appendChild(st);
+}
+window.drAbrir=()=>{montar();FOTO=null;$('dr-foto').value='';$('dr-prev').style.display='none';$('dr-prev').innerHTML='';
+  $('dr-foto-btn').textContent='📷 Fotografar a fatura';
+  ['dr-valor','dr-desc'].forEach(i=>$(i).value='');$('dr-cat').value='';$('dr-iva').value='23';$('dr-meio').value='';
+  $('dr-data').value=new Date().toISOString().slice(0,10);$('dr-ov').classList.add('show');};
+window.drFechar=()=>{const o=$('dr-ov');if(o)o.classList.remove('show');};
+window.drFotoMudou=inp=>{const f=inp.files[0];if(!f)return;
+  const ext=(f.type==='application/pdf')?'pdf':(f.name.split('.').pop()||'jpg').toLowerCase();
+  FOTO=new File([f],`fatura_${new Date().toISOString().slice(0,10)}_${Date.now().toString().slice(-5)}.${ext}`,{type:f.type||'image/jpeg'});
+  const p=$('dr-prev');p.style.display='block';
+  p.innerHTML=f.type.startsWith('image/')?`<img src="${URL.createObjectURL(f)}" style="max-width:100%;max-height:180px;border-radius:8px;border:1px solid var(--border)">`:`<div style="font-size:13px">📄 ${f.name}</div>`;
+  $('dr-foto-btn').textContent='📷 Tirar outra';};
+window.drGravar=async()=>{
+  const valor=parseFloat(String($('dr-valor').value).replace(',','.'));const desc=$('dr-desc').value.trim();
+  if(!(valor>0)||!desc){showToast('Falta o valor ou a descrição.','error');return;}
+  if(!FOTO&&!confirm('Sem fotografia da fatura. Gravar como «Sem fatura»?'))return;
+  if(!$('cb-descricao')){showToast('A Caixa/Bancos não está disponível.','error');return;}
+  const b=$('dr-gravar');b.disabled=true;b.textContent='A gravar…';
+  try{
+    abrirContabNovo();
+    const set=(id,v)=>{const el=$(id);if(el){el.value=v;el.dispatchEvent(new Event('change'));}};
+    set('cb-data',$('dr-data').value);set('cb-tipo','Despesa empresa');try{onCbTipoChange();}catch(_){}
+    set('cb-descricao',desc);set('cb-valor',valor.toFixed(2));set('cb-categoria',$('dr-cat').value);
+    set('cb-conta',$('dr-conta').value||'Principal');set('cb-meio',$('dr-meio').value);
+    set('cb-estado-fatura',FOTO?'Com fatura':'Sem fatura');
+    if(FOTO){set('cb-iva-taxa',$('dr-iva').value);}
+    try{recalcularIva();}catch(_){}
+    const fi=$('cb-fatura-file');fi.dataset.remover='';
+    if(FOTO){const dt=new DataTransfer();dt.items.add(FOTO);fi.files=dt.files;}else fi.value='';
+    await guardarContab();
+    /* só fecha se ficou mesmo gravado (pode ter cancelado a confirmação do mês) */
+    let ok=false;try{ok=(todosMovimentos||[]).some(i=>String(i[CB.descricao]||i[CB.titulo]||'')===desc&&Math.abs((parseFloat(i[CB.valor])||0)-valor)<0.005);}catch(_){ok=true;}
+    if(ok)drFechar();
+  }catch(e){showToast('Não consegui gravar: '+e.message,'error');}
+  finally{b.disabled=false;b.textContent='Gravar';}};
+function instalar(){
+  /* botão ao lado do «+ Novo» da Caixa/Bancos */
+  const novo=[...document.querySelectorAll('button')].find(x=>/abrirContabNovo\(\)/.test(x.getAttribute('onclick')||''));
+  if(novo&&!$('dr-btn')){const bt=document.createElement('button');bt.id='dr-btn';bt.className='btn btn-sm';bt.textContent='📷 Despesa rápida';
+    bt.setAttribute('onclick','drAbrir()');bt.style.marginRight='.4rem';novo.parentNode.insertBefore(bt,novo);}
+  /* no telemóvel: botão redondo sempre à mão — só para quem vê a Caixa/Bancos */
+  montar();
+  if(!$('dr-fab')){const f=document.createElement('button');f.id='dr-fab';f.textContent='📷';f.title='Despesa rápida';f.onclick=()=>drAbrir();document.body.appendChild(f);}
+  const nv=$('nav-fin-contabilidade');
+  const ver=()=>document.body.classList.toggle('dr-pode',!!nv&&getComputedStyle(nv).display!=='none');
+  ver();if(nv)new MutationObserver(ver).observe(nv,{attributes:true,attributeFilter:['style','class']});
 }
 if(document.readyState!=='loading')instalar();else document.addEventListener('DOMContentLoaded',instalar);
 })();
