@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-08.1">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-08.2">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -5125,7 +5125,7 @@ function fechoBlocoRegistoLigacao(e){
         <select class="form-select" style="padding:2px 6px;font-size:12px;width:auto" onchange="fechoEsc().pago=this.value;FECHO.sujo=true">${['','Pago','Não pago'].map(o=>`<option value="${o}"${(e.pago||val('pago'))===o?' selected':''}>${o?(o==='Pago'?'✓ Pago':'✗ Não pago'):'—'}</option>`).join('')}</select>
 </div>${fechoValoresHTML(e)}`
       :e.registoId?`<div style="font-size:12.5px;color:#92400E">Ligada à linha ${dpzEsc(e.registoId)} do Registo de escrituras, que não encontrei — pode ter sido apagada.</div>`
-      :`<div style="font-size:12.5px;color:#92400E">Esta escritura ainda não está no Registo de escrituras — é criada aqui, ao <b>Gravar</b>, com os dados deste Fecho.</div>${fechoValoresHTML(e)}`}
+      :fechoValoresHTML(e)}
     <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.55rem;align-items:center">
       ${i?`<button class="btn btn-sm" onclick="fechoAbrirNoRegisto()" title="Para o que não está no Fecho (honorários, procurador, observações…)">Abrir no Registo de escrituras ↗</button>
       <button class="btn btn-sm" onclick="fechoReler()" title="Voltar a ler o Registo de escrituras">↺ Atualizar</button>
@@ -5187,12 +5187,35 @@ function fechoContactosHTML(e){
     <select class="form-select" style="font-size:12px;padding:5px 8px" onchange="fechoContacto('${lista}',${i},'tipo',this.value)"><option value="">—</option>${tipos.map(t=>`<option${x&&x.tipo===t?' selected':''}>${t}</option>`).join('')}</select></div>`;
   const n=T.filter(x=>String(x.valor||'').trim()).length+E.filter(x=>String(x.valor||'').trim()).length;
   return `<div class="fx-card" style="margin-top:.4rem">
-    <div style="font-size:12.5px;font-weight:600;margin-bottom:.45rem">📞 Contactos dos clientes <span style="font-weight:400;font-size:11px;color:var(--text-muted)">${n?n+(n===1?' contacto':' contactos'):'sem contactos'} · gravam-se com o Gravar do Fecho · no Registo de escrituras use «⇩ Integrar contactos do Fecho»</span></div>
+    <div style="font-size:12.5px;font-weight:600;margin-bottom:.45rem">📞 Contactos</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:.9rem">
       <div><div style="font-size:10.5px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:.3rem">Telefones</div>${[0,1,2,3].map(i=>linha('telefones',i,T[i],'Telefone','tel')).join('')}</div>
-      <div><div style="font-size:10.5px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:.3rem">E-mails</div>${[0,1,2,3].map(i=>linha('emails',i,E[i],'E-mail','email')).join('')}</div>
+      <div><div style="font-size:10.5px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:.3rem">E-mails</div>${[0,1,2].map(i=>linha('emails',i,E[i],'E-mail','email')).join('')}${fechoImobHTML(E[3])}</div>
     </div></div>`;
 }
+/* (08/12/2026) Último e-mail = imobiliária, com lista gravada (nome + e-mail) para escolher da próxima vez.
+   A lista fica nas Etiquetas (LBC › imobiliarias); só se grava ao carregar em 💾. */
+let _imobLista=null;
+async function imobLista(){if(_imobLista)return _imobLista;try{const v=await etqDadoLer('LBC','imobiliarias','lista');_imobLista=Array.isArray(v)?v:[];}catch(_){_imobLista=[];}return _imobLista;}
+function fechoImobHTML(x){x=x||{};const L=_imobLista||[];if(!_imobLista)imobLista().then(()=>{const d=document.getElementById('imob-dl');if(d)d.innerHTML=imobOpts();});
+  return `<div style="font-size:10.5px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin:.15rem 0 .25rem">Imobiliária</div>
+    <datalist id="imob-dl">${imobOpts()}</datalist>
+    <div style="display:grid;grid-template-columns:1fr 1fr 34px;gap:.4rem;margin-bottom:.3rem">
+      <input class="form-input" id="imob-nome" list="imob-dl" style="font-size:12px;padding:5px 8px" placeholder="Nome (procurar)" value="${dpzEsc(x.nome||'')}" oninput="imobEscolher(this.value)">
+      <input class="form-input" id="imob-email" type="email" style="font-size:12px;padding:5px 8px" placeholder="E-mail" value="${dpzEsc(x.valor||'')}" oninput="fechoContacto('emails',3,'valor',this.value);fechoContacto('emails',3,'tipo','Imobiliária')">
+      <button class="btn btn-sm" title="Gravar na lista de imobiliárias" onclick="imobGravar()">💾</button></div>`;}
+function imobOpts(){return(_imobLista||[]).map(i=>`<option value="${dpzEsc(i.nome)}">${dpzEsc(i.email)}</option>`).join('');}
+window.imobEscolher=v=>{fechoContacto('emails',3,'nome',v);fechoContacto('emails',3,'tipo','Imobiliária');
+  const i=(_imobLista||[]).find(x=>x.nome.trim().toLowerCase()===String(v).trim().toLowerCase());
+  if(i){const em=document.getElementById('imob-email');em.value=i.email;fechoContacto('emails',3,'valor',i.email);}};
+window.imobGravar=async()=>{const nome=document.getElementById('imob-nome').value.trim(),email=document.getElementById('imob-email').value.trim();
+  if(!nome||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){showToast('Escreva o nome e um e-mail válido.','error');return;}
+  try{_imobLista=null;const L=[...await imobLista()];const k=L.findIndex(x=>x.nome.trim().toLowerCase()===nome.toLowerCase());
+    if(k>=0)L[k]={nome,email};else L.push({nome,email});L.sort((a,b)=>a.nome.localeCompare(b.nome,'pt'));
+    await etqDadoGravar('LBC','imobiliarias','Imobiliárias (contactos)','lista',L);_imobLista=L;
+    const d=document.getElementById('imob-dl');if(d)d.innerHTML=imobOpts();
+    showToast(k>=0?'Imobiliária atualizada na lista.':'Imobiliária gravada na lista.','success');}
+  catch(e){showToast('Não gravei: '+e.message,'error');}};
 function fechoContacto(lista,i,campo,val){
   const e=fechoEsc();if(!e)return;e.contactos=e.contactos||{telefones:[],emails:[]};const L=e.contactos[lista]=e.contactos[lista]||[];
   while(L.length<=i)L.push({valor:'',tipo:''});L[i][campo]=campo==='valor'?val.trim():val;FECHO.sujo=true;
