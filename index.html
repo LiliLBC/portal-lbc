@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-09.5">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-09.6">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -5628,7 +5628,7 @@ function fxrBloco(e0){
             :`<span style="font-size:11.5px;color:#92400E" title="O registo só aparece no Portal Registos quando o «Código do depósito» do bloco 1 estiver preenchido${gt.faltam.length>1?' em todas as escrituras ligadas':''}">falta no bloco 1${fxrLigadas()?': '+E(gt.faltam.join(', ')):''}</span>`}
           `}
           ${r.pedidoId||sub||FXR_MANUAL?'':`<button class="btn btn-sm" style="padding:1px 6px" title="Voltar a preencher com os dados do gerador e do bloco 1 (apaga o que escreveu neste registo)" onclick="fxrRepreencher(${ri})">↻ Preencher</button>`}
-          ${sub?'':`<button class="btn btn-sm" style="padding:1px 6px;color:var(--red)" title="Tirar este registo" onclick="fxrApagarRegisto(${ri})">🗑</button>`}</div></div>
+          ${sub?'':`<button class="btn btn-sm" style="padding:1px 6px;color:var(--red)" title="Eliminar este registo (também do Portal Registos, se lá estiver)" onclick="fxrApagarRegisto(${ri})">🗑 Eliminar</button>`}</div></div>
       ${fxrCodigosHTML(e,r,ri,sub)}
       ${lbl('Prédios')}${pred||'<div style="font-size:11.5px;color:var(--text-faint)">Nenhum.</div>'}
       ${sub?'':`<button class="btn btn-sm" style="font-size:11px;padding:1px 8px" onclick="fxrAdd(${ri},'predios',{id:fxrId(),concelho:'',freguesia:'',numero:'',fracao:false,letra:''})">+ prédio</button>`}
@@ -5650,7 +5650,9 @@ async function fxrSincronizar(){
   /* (04/12/2026) Contra registos repetidos: antes de criar, procura um pedido desta escritura que já exista
      (o mesmo registo do Fecho — fxUid — ou com o mesmo nome) e que nenhum outro registo use. */
   const idsPasta=c.ordem.map(k=>String(c.esc[k].registoId||'')).filter(Boolean);let PEDS=null;
-  const usados=new Set();c.ordem.forEach(k=>(c.esc[k].regs||[]).forEach(r=>{if(r.pedidoId)usados.add(String(r.pedidoId));}));
+  /* (09/12/2026) com escrituras ligadas só contam os registos da principal: os que ficaram guardados na outra
+     (de antes de ligar) são os repetidos que têm de sair do Portal Registos */
+  const usados=new Set();c.ordem.forEach((k,ki)=>{if(lig&&ki>0)return;(c.esc[k].regs||[]).forEach(r=>{if(r.pedidoId)usados.add(String(r.pedidoId));});});
   const pedsPasta=async()=>{if(PEDS)return PEDS;L=L||await fechoListaPed();
     const t=await graphGetAll(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items?$expand=fields&$top=500`);
     PEDS=(t.value||[]).map(i=>({id:String(i.id),...(i.fields||{})})).filter(p=>idsPasta.includes(String(p.EscrituraId||'')));return PEDS;};
@@ -5699,10 +5701,12 @@ async function fxrSincronizar(){
       const usadosConteudo=new Set(P.filter(p=>usados.has(p.id)).map(chave));
       for(const p of P){if(usados.has(p.id)||p.EstadoPedido==='Submetido')continue;
         const daOutraLigada=lig&&String(p.EscrituraId||'')!==String(dono.registoId||'');
-        if(daOutraLigada||usadosConteudo.has(chave(p))){await cprGraphDelete(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items/${p.id}`);tirados++;}}}}
+        if(daOutraLigada||usadosConteudo.has(chave(p))){await cprGraphDelete(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${L}/items/${p.id}`);tirados++;
+          c.ordem.forEach(k=>{const x=c.esc[k];if(x.regs)x.regs=x.regs.filter(r=>String(r.pedidoId||'')!==p.id);});}}}}
   catch(err){console.warn('[Fecho] repetidos:',err);}
   if(tirados)showToast(tirados===1?'Tirei 1 registo repetido do Portal Registos.':`Tirei ${tirados} registos repetidos do Portal Registos.`,'success');
-  if(criados){await etqDadoGravar('ESCRITURAS',FECHO.pastaId,FECHO.nome,'deposito',c);FECHO.base=JSON.parse(JSON.stringify(c));
+  if(criados||tirados){await etqDadoGravar('ESCRITURAS',FECHO.pastaId,FECHO.nome,'deposito',c);FECHO.base=JSON.parse(JSON.stringify(c));}
+  if(criados){
     if(!tirados)showToast(criados===1?'Registo criado no Registo de escrituras.':`${criados} registos criados no Registo de escrituras.`,'success');}
   if(faltas.length){fechoRender();const er=new Error(faltas.join(' | '));er.fxrFaltas=true;throw er;}
   return criados;
