@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-09.1">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-09.2">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -4715,28 +4715,46 @@ async function dpzSemBrancas(file){
     return new File([out],file.name,{type:'application/pdf'});
   }catch(e){console.warn('[Fecho] páginas em branco:',e);return file;}
 }
+/* (09/12/2026) Enquanto se puxa um ficheiro (o DPA demora: páginas em branco, ficheiro grande), a
+   atualização automática de 45 s podia trocar a lista de documentos por outra cópia — o ficheiro ia
+   para a pasta mas ficava marcado num objeto que já não estava no ecrã. Agora: fica «sujo» (não há
+   atualização) e, no fim, o resultado é posto na linha certa, procurada pelo id. */
+function dpzAplicar(kEsc,x){const e=FECHO.cont.esc[kEsc];if(!e)return null;
+  const y=(e.docs||[]).find(d=>d.id===x.id);if(!y)return null;
+  if(y!==x)['fileId','ficheiro','webUrl','estado','data','substituidoEm'].forEach(c=>{if(x[c]!==undefined)y[c]=x[c];});
+  return y;}
 async function dpzPuxar(k,file){
-  if(!file)return;const x=fechoEsc().docs[k];
+  if(!file)return;const x=fechoEsc().docs[k];const kEsc=FECHO.k;FECHO.sujo=true;
   const jaDep=x.fileId&&(x.estado==='dep'||x.estado==='reg');
   if(x.fileId&&!confirm(`Este documento já tem ficheiro na pasta DPA:\n«${x.ficheiro||x.desc}»\n\nSubstituir pelo novo?`+(jaDep?'\n\nAtenção: estava marcado como depositado — volta a «digitalizado» até depositares o novo.':'')))return;
   const repor=!!x.fileId;
   try{showToast('A verificar páginas em branco…','');file=await dpzSemBrancas(file);
     showToast('A gravar…','');if(!x.data){const dt=await dpzLerData(file);if(dt)x.data=dt;}
-    await dpzEnviar(x,dpzIndice(k),file);FECHO.sujo=true;await dpzGravar(true);fechoRender();showToast((repor?'✓ Substituído: ':'✓ ')+x.ficheiro,'success');}
+    await dpzEnviar(x,dpzIndice(k),file);FECHO.sujo=true;
+    if(!dpzAplicar(kEsc,x))throw new Error('o ficheiro foi para a pasta, mas não encontrei a linha «'+(x.desc||'')+'»');
+    await dpzGravar(true);dpzAplicar(kEsc,x);fechoRender();showToast((repor?'✓ Substituído: ':'✓ ')+x.ficheiro,'success');}
   catch(e){showToast('Não consegui gravar: '+e.message,'error');}
 }
 /* Vários de uma vez: cada ficheiro vai para o próximo documento marcado sem ficheiro;
    sobrando, cria linha nova com o nome do ficheiro. */
+const dpzNorm=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[_\-.]+/g,' ').replace(/\s+/g,' ').trim();
 async function dpzPuxarVarios(files){
-  const d=fechoEsc().docs;
+  const kEsc=FECHO.k;FECHO.sujo=true;const d=fechoEsc().docs;const feitos=[];
   for(let f of [...(files||[])]){
     f=await dpzSemBrancas(f);
-    let k=d.findIndex(x=>!x.fileId&&!x.fixo);
+    /* (09/12/2026) primeiro pelo nome do ficheiro: o DPA vai para a linha 00, «DUC…» para a linha DUC, etc.;
+       só depois para a próxima linha marcada sem ficheiro */
+    const nf=dpzNorm(f.name);
+    let k=d.findIndex(x=>!x.fileId&&x.fixo==='dpa'&&/(^|[^a-z])(dpa|particular autenticado|contrato|escritura)/.test(nf));
+    if(k<0)k=d.findIndex(x=>!x.fileId&&!x.fixo&&dpzNorm(x.desc).length>=3&&nf.includes(dpzNorm(x.desc)));
+    if(k<0)k=d.findIndex(x=>!x.fileId&&!x.fixo);
     if(k<0){d.push({id:'d'+Date.now()+Math.random(),desc:f.name.replace(/\.[^.]+$/,''),data:'',estado:'marcado',obrig:false});k=d.length-1;}
     const x=d[k];
-    try{if(!x.data){const dt=await dpzLerData(f);if(dt)x.data=dt;}await dpzEnviar(x,dpzIndice(k),f);}catch(e){showToast('Falhou '+f.name+': '+e.message,'error');}
+    try{if(!x.data){const dt=await dpzLerData(f);if(dt)x.data=dt;}await dpzEnviar(x,dpzIndice(k),f);feitos.push(x);}catch(e){showToast('Falhou '+f.name+': '+e.message,'error');}
   }
-  FECHO.sujo=true;await dpzGravar(true);fechoRender();
+  /* linhas novas que a atualização possa ter perdido voltam a entrar */
+  const e=FECHO.cont.esc[kEsc];if(e)feitos.forEach(x=>{if(!dpzAplicar(kEsc,x))e.docs.push(x);});
+  FECHO.sujo=true;await dpzGravar(true);feitos.forEach(x=>dpzAplicar(kEsc,x));fechoRender();
 }
 /* O que o «Registar» precisa desta escritura. */
 function dpzRegDe(e){
