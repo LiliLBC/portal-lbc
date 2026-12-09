@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-09.2">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-09.3">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -5457,7 +5457,15 @@ function fxrNovoAto(ri,f){const e=fxrDono(fechoEsc());const a=f==='CancelOutro'?
    vão no registo como documentos; os acessórios também. Ao entrar no Portal Registos leva os códigos todos.
    (FXR_COD_MANUAL=false repõe a regra anterior: o código do depósito do bloco 1.) */
 const FXR_COD_MANUAL=true;
+/* (09/12/2026) Vários registos da mesma escritura entram TODOS ao mesmo tempo no Portal Registos: só quando
+   o registo do contrato principal (o que tem aquisição/hipoteca — não só cancelamentos) tiver o seu código.
+   Até lá nenhum entra (evita o cancelamento entrar antes da aquisição e dar suprimento). Os outros registos
+   usam o código que tiverem escrito ou, sem ele, o do principal. */
+function fxrPrincipal(e){const d=fxrDono(e);return(d.regs||[]).find(r=>(r.atos||[]).some(a=>String(a.facto||'').trim()&&!(/cancel/i.test(a.facto)||a.cancelamentos)))||null;}
+function fxrCodGrupo(e,r){const pr=fxrPrincipal(e);const proprio=String(r.codDPA||'').trim();
+  if(!pr)return proprio;const cp=String(pr.codDPA||'').trim();if(!cp)return'';return proprio||cp;}
 function fxrCodGatilho(e,r){const escs=fxrEscsDe(e);
+  if(FXR_COD_MANUAL){const c=fxrCodGrupo(e,r);return{cod:c,faltam:c?[]:['registo']};}
   if(FXR_COD_MANUAL){const c=String(r.codDPA||'').trim();return{cod:c,faltam:c?[]:['registo']};}
   const cs=escs.map(x=>String((x.proc||{}).codDeposito||'').trim());
   const faltam=escs.filter((x,i)=>!cs[i]).map(x=>x.label||'escritura');
@@ -5583,7 +5591,7 @@ function fxrBloco(e0){
       <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap">
         <div style="display:flex;gap:.5rem;align-items:center"><input class="form-input" style="padding:3px 6px;font-size:12.5px;font-weight:600;width:150px" value="${E(r.titulo||'')}" ${ro} oninput="${P}'titulo',this.value)"> ${pill}</div>
         <div style="display:flex;gap:.35rem;align-items:center"><span style="font-size:11px;color:var(--text-muted)">Código de depósito</span>
-          ${FXR_COD_MANUAL?inp(r.codDPA,`${ro} oninput="${P}'codDPA',this.value.trim())" onchange="fechoRender()" title="Ao preencher este código e Gravar, o registo entra no Portal Registos com os códigos todos"`,'170px','para entrar no Portal Registos')
+          ${FXR_COD_MANUAL?inp(r.codDPA,`${ro} oninput="${P}'codDPA',this.value.trim())" onchange="fechoRender()" title="Os registos desta escritura entram no Portal Registos todos juntos, quando o registo principal tiver o código"`,'170px',(()=>{const pr=fxrPrincipal(e);return pr&&pr!==r?`entra com o ${pr.titulo||'principal'}`:'para entrar no Portal Registos';})())
             :codPrinc?`<b style="font-family:'DM Mono',monospace;font-size:12px" title="Vem do «Código do depósito» do bloco 1">${E(codPrinc)}</b>`
             :`<span style="font-size:11.5px;color:#92400E" title="O registo só aparece no Portal Registos quando o «Código do depósito» do bloco 1 estiver preenchido${gt.faltam.length>1?' em todas as escrituras ligadas':''}">falta no bloco 1${fxrLigadas()?': '+E(gt.faltam.join(', ')):''}</span>`}
           ${r.pedidoId||sub?'':`<button class="btn btn-sm" style="padding:1px 6px" title="Voltar a preencher com os dados do gerador e do bloco 1 (apaga o que escreveu neste registo)" onclick="fxrRepreencher(${ri})">↻ Preencher</button>`}
