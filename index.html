@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-08.2">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-09.1">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -362,6 +362,38 @@ tbody tr:hover td{background:#FAFAF8}
 
   /* Modal a ecrã inteiro em mobile */
   .modal-box{width:95%!important;max-width:95%!important;margin:1rem}
+
+  /* (09/12/2026) iPhone — revisão geral */
+  .side-panel:not(.open){display:none}                     /* painéis fechados alargavam a página para os lados */
+  html,body{max-width:100vw;overflow-x:hidden}
+  .modal-box{max-height:92vh;overflow-y:auto;padding:1rem!important}
+  .modal-actions{flex-wrap:wrap}
+  .modal-actions .btn{min-height:40px}
+  .form-input,.form-select,textarea.form-input{font-size:16px}  /* abaixo de 16px o iPhone faz zoom ao escrever */
+  .btn{min-height:34px}
+  .btn-sm{min-height:30px}
+  table{max-width:100%}
+  .content>div,.screen>div{max-width:100%}
+  .pasta-card{flex-wrap:wrap}
+  .pasta-actions{flex-wrap:wrap;width:100%;justify-content:flex-start}
+  .topbar-right{gap:.35rem}
+  .main,.content,.screen,.screen>*{min-width:0}
+  .main{width:100%;max-width:100vw}
+  [style*="grid-template-columns:repeat(4"],[style*="grid-template-columns:1fr 1fr 1fr 1fr"],[style*="grid-template-columns: repeat(4"]{grid-template-columns:1fr 1fr!important}
+  [style*="grid-template-columns:repeat(3"],[style*="grid-template-columns:1fr 1fr 1fr"]{grid-template-columns:1fr!important}
+  #screen-registo>div[style*="display:flex"][style*="height:calc"]{flex-direction:column!important;height:auto!important}
+  #screen-registo>div[style*="display:flex"][style*="height:calc"]>*{width:100%!important;max-width:100%!important;min-width:0!important}
+  #screen-calendario div[style*="display:flex"][style*="align-items:flex-start"]{flex-direction:column!important}
+  #screen-calendario div[style*="display:flex"][style*="align-items:flex-start"]>*{width:100%!important;min-width:0!important}
+  .section-header{flex-wrap:wrap;gap:.4rem}
+  .section-header>div{flex-wrap:wrap}
+  div[style*="justify-content:space-between"]{flex-wrap:wrap;gap:.4rem}
+  .cal-nav,.cal-nav>div{flex-wrap:wrap;gap:.4rem}
+  .field-group{min-width:0;max-width:100%}
+  .au-l{flex-wrap:wrap}.au-l>span{width:100%!important}.au-l>.form-input,.au-l>.form-select{min-width:0;max-width:100%}
+  .au-card{padding:.8rem!important}
+  #screen-calendario div[style*="display:flex"]{flex-wrap:wrap}
+  #lembrete-texto{min-width:0;flex:1 1 100%!important}#lembrete-obs{width:auto!important;flex:1}
 }
 
 @media(max-width:480px){
@@ -4317,6 +4349,20 @@ function fechoRender(msg){
     #fx-reg-host #reg-painel .side-panel-close{display:none}
     #fx-reg-host #reg-painel .side-panel-body{overflow:visible!important;max-height:none!important}
     @media(max-width:760px){#fecho .fx-g2{grid-template-columns:1fr!important}#fecho .fx-r{width:120px}}
+    /* (09/12/2026) iPhone: rótulo por cima, campo e «Copiar» na mesma linha; grelhas dos registos em coluna */
+    @media(max-width:600px){#fecho{padding:.6rem!important;max-width:100vw;overflow-x:hidden}
+      #fecho .fx-card{padding:.65rem .6rem}
+      #fecho .fx-l{flex-wrap:wrap}#fecho .fx-r{width:100%!important;margin-top:.25rem}
+      #fecho .fx-l>.form-input,#fecho .fx-l>.fx-i{flex:1;min-width:0}
+      #fecho [style*="grid-template-columns"]{display:flex!important;flex-wrap:wrap;gap:.3rem!important;align-items:center}
+      #fecho [style*="grid-template-columns"]>*{flex:1 1 140px;min-width:0}
+      #fecho [style*="grid-template-columns"]>.btn,#fecho [style*="grid-template-columns"]>button{flex:0 0 auto}
+      #fecho .fx-g2[style]{display:block!important}
+      #fecho .fx-tab{flex-shrink:0}
+      #fecho .fx-tabs,#fecho div[style*="display:flex"]{flex-wrap:wrap}
+      #fecho input,#fecho select,#fecho textarea{font-size:16px!important}
+      #fecho table{display:block;overflow-x:auto;max-width:100%}
+      #fecho .btn{white-space:normal;max-width:100%;text-align:left}}
   </style>`);}
   const top=document.getElementById('fx-top');
   if(msg||!FECHO||!FECHO.k){top.innerHTML=`<div class="fx-card">${dpzEsc(msg||'A carregar…')}</div>`;
@@ -4344,7 +4390,9 @@ function fechoRender(msg){
       ${c.ordem.length>1?`<button class="btn btn-sm fx-c" style="color:var(--red)" title="Tirar esta escritura (a selecionada) desta pasta" onclick="fechoRemoverEscritura()">✕ Tirar</button>`:''}</span>`;
   const cab=(n,tit,extra)=>`<div class="fx-h" onclick="fechoAbrirFechar(${n})"><span style="color:var(--text-muted);width:12px">${FECHO.abertos[n]?'▾':'▸'}</span><span class="fx-n">${n}</span> ${tit} ${extra||''}</div>`;
   const kPrim=c.ordem[0],copiar=c.ordem.length>1&&FECHO.k!==kPrim?`<button class="btn btn-sm fx-c" onclick="event.stopPropagation();fechoCopiarDaOutra('${kPrim}')" title="Cliente, prédios, matrizes, contactos, entidade… — só o que está vazio nesta">⇩ Copiar dados de «${dpzEsc(c.esc[kPrim].label||'1.ª')}»</button>`:'';
-  document.getElementById('fx-b1').innerHTML=`<div class="fx-card">${cab(1,'Depósito',chips('+ Depósito','Mais uma escritura nesta pasta (mais um depósito)')+copiar)}
+  /* (09/12/2026) no iPhone não se arrasta: botão para pôr a escritura aberta em 1.º lugar */
+  const primeiro=c.ordem.length>1&&FECHO.k!==kPrim?`<button class="btn btn-sm fx-c" onclick="event.stopPropagation();fechoMoverEsc(FECHO.k,'${kPrim}')" title="Passar esta escritura para o 1.º lugar">⇤ 1.º lugar</button>`:'';
+  document.getElementById('fx-b1').innerHTML=`<div class="fx-card">${cab(1,'Depósito',chips('+ Depósito','Mais uma escritura nesta pasta (mais um depósito)')+primeiro+copiar)}
     ${FECHO.abertos[1]?fechoBlocoDeposito(e,eu):''}</div>`;
   if(!FECHO_REG_EMBUTIDO){
     document.getElementById('fx-b2h').innerHTML=cab(2,'Registo de escritura',chips('+ Registo de escritura','Mais uma escritura nesta pasta (mais uma linha no Registo de escrituras)'))+(FECHO.abertos[2]?fechoContactosHTML(e)+fechoBlocoRegistoLigacao(e):'');
