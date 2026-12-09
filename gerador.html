@@ -191,7 +191,7 @@ body.doc-oculto .pane-form{max-width:none;width:100%;border-right:none}
     <a class="back-btn" href="index.html">‹ Portal</a>
     <span class="page-title">Gerador CT Compra e Venda Imóveis</span>
     <span class="tipo-contrato" id="tipo-badge">—</span>
-    <span class="page-sub">piloto · v2026-12-09.1</span>
+    <span class="page-sub">piloto · v2026-12-09.2</span>
   </div>
   <div class="topbar-actions">
     <button class="btn btn-sm" onclick="document.body.classList.toggle('doc-oculto')">◫ Documento</button>
@@ -10505,6 +10505,80 @@ window.addEventListener('load',()=>{
       ['portal','pasta','gerador'].map(t=>`<button type="button" ${t===aqui()?'aria-current="page"':''} onclick="${t===aqui()?'':`lbcIr('${t}')`}" ${(!c&&t!=='portal'&&t!=='gerador'&&t!==aqui())?'disabled style="opacity:.45;cursor:default"':''}>${ROT[t]}</button>`).join('');}
   window.lbcBarraAtualizar=pintar;
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',pintar);else pintar();
+})();
+</script>
+<script>
+/* ══════════════════════════════════════════════════════════════════════════
+   📄 DOCUMENTOS DA PASTA AO LADO DO FORMULÁRIO (09/12/2026)
+   No iPhone só há uma página à vista: o documento abre-se aqui dentro,
+   na metade de cima do ecrã, e o formulário continua por baixo.
+   No computador abre-se à direita. PDF e imagens vêem-se aqui; Word/Excel
+   pela pré-visualização do SharePoint. Só leitura — nada é gravado.
+   ══════════════════════════════════════════════════════════════════════════ */
+(function(){
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let pilha=[],tam=1,aVer=false;  /* tam: 0 minimizado, 1 metade, 2 grande */
+const CSS=`#dv{position:fixed;z-index:950;background:#fff;border:1px solid var(--border,#ddd);box-shadow:0 6px 24px rgba(0,0,0,.18);display:none;flex-direction:column}
+#dv.on{display:flex}
+#dv .dv-b{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid var(--border,#ddd);background:var(--surface2,#f6f4fb);flex-shrink:0}
+#dv .dv-b button{font:inherit;font-size:13px;border:1px solid var(--border,#ccc);background:#fff;border-radius:8px;padding:5px 10px;min-height:32px;cursor:pointer}
+#dv .dv-t{flex:1;min-width:0;font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#dv .dv-c{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;background:#eceaf2}
+#dv .dv-l a{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid #e6e3ee;background:#fff;color:inherit;text-decoration:none;font-size:14px}
+#dv .dv-l a small{color:#888;margin-left:auto;flex-shrink:0}
+#dv canvas,#dv img.dv-im{display:block;width:100%;height:auto;margin:0 0 6px;background:#fff}
+#dv iframe{border:0;width:100%;height:100%}
+@media(min-width:981px){#dv{top:0;right:0;bottom:0;width:44vw}body.dv-aberto .split{margin-right:44vw}}
+@media(max-width:980px){#dv{left:0;right:0;top:0;border-radius:0 0 12px 12px}
+  #dv.t0{height:46px}#dv.t1{height:50vh}#dv.t2{height:82vh}
+  body.dv-aberto.dv-t0{padding-top:46px}body.dv-aberto.dv-t1{padding-top:50vh}body.dv-aberto.dv-t2{padding-top:82vh}}`;
+function montar(){if($('dv'))return;
+  const st=document.createElement('style');st.textContent=CSS;document.head.appendChild(st);
+  const d=document.createElement('div');d.id='dv';
+  d.innerHTML=`<div class="dv-b"><button onclick="dvVoltar()" id="dv-voltar" title="Voltar">‹</button><span class="dv-t" id="dv-t">Documentos da pasta</span>
+    <button onclick="dvTamanho()" id="dv-tam" title="Tamanho">▾</button><button onclick="dvFechar()" title="Fechar">✕</button></div>
+    <div class="dv-c" id="dv-c"></div>`;
+  document.body.appendChild(d);}
+function pasta(){try{if(typeof pastaSeleccionada!=='undefined'&&pastaSeleccionada)return pastaSeleccionada;}catch(_){}return null;}
+function pintarTam(){const d=$('dv');d.classList.remove('t0','t1','t2');d.classList.add('t'+tam);
+  document.body.classList.remove('dv-t0','dv-t1','dv-t2');document.body.classList.add('dv-t'+tam);$('dv-tam').textContent=tam===2?'▴':'▾';}
+window.dvTamanho=()=>{tam=(tam+1)%3;pintarTam();};
+window.dvFechar=()=>{$('dv').classList.remove('on');document.body.classList.remove('dv-aberto','dv-t0','dv-t1','dv-t2');};
+window.dvVoltar=()=>{if(aVer){const t=pilha.pop();dvLista(t.id,t.nome);return;}if(pilha.length>1){pilha.pop();const t=pilha.pop();dvLista(t.id,t.nome);}};
+window.dvAbrir=async()=>{const p=pasta();if(!p){showToast('Escolha primeiro a pasta do cliente.','error');return;}
+  montar();$('dv').classList.add('on');document.body.classList.add('dv-aberto');tam=1;pintarTam();pilha=[];dvLista(p.id,p.nome||p.name||'Pasta');};
+const ico=n=>/\.pdf$/i.test(n)?'📕':/\.(jpe?g|png|heic|gif|webp)$/i.test(n)?'🖼':/\.docx?$/i.test(n)?'📘':/\.xlsx?$/i.test(n)?'📗':'📄';
+async function dvLista(id,nome){const p=pasta();aVer=false;pilha.push({id,nome});$('dv-t').textContent=nome;$('dv-voltar').style.visibility=pilha.length>1?'visible':'hidden';
+  const c=$('dv-c');c.innerHTML='<div style="padding:14px;font-size:13px;color:#777">A carregar…</div>';
+  try{const r=await graphFetch(`${GRAPH_BASE}/drives/${p.driveId}/items/${id}/children?$top=300&$select=id,name,folder,file,size,lastModifiedDateTime`);
+    if(!r.ok)throw new Error(r.status);const L=((await r.json()).value||[]).filter(x=>!/^(RASCUNHO.*\.json|ALERTAS_GERADOR\.html)$/i.test(x.name));
+    L.sort((a,b)=>(!!b.folder-!!a.folder)||a.name.localeCompare(b.name,'pt'));
+    c.innerHTML=L.length?`<div class="dv-l">${L.map(x=>`<a href="#" onclick="event.preventDefault();${x.folder?`dvLista('${x.id}',decodeURIComponent('${encodeURIComponent(x.name)}'))`:`dvVer('${x.id}',decodeURIComponent('${encodeURIComponent(x.name)}'))`}">${x.folder?'📁':ico(x.name)} <span style="min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(x.name)}</span><small>${x.folder?(x.folder.childCount||'')+' ›':new Date(x.lastModifiedDateTime).toLocaleDateString('pt-PT')}</small></a>`).join('')}</div>`
+      :'<div style="padding:14px;font-size:13px;color:#777">Pasta vazia.</div>';}
+  catch(e){c.innerHTML=`<div style="padding:14px;font-size:13px;color:#B91C1C">Não consegui abrir a pasta (${esc(e.message)}).</div>`;}}
+let _pdfjs=null;
+async function pdfjs(){if(_pdfjs)return _pdfjs;if(window.pdfjsLib&&window.pdfjsLib.getDocument){_pdfjs=window.pdfjsLib;return _pdfjs;}await new Promise((ok,ko)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';s.onload=ok;s.onerror=()=>ko(new Error('pdf.js'));document.head.appendChild(s);});
+  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';_pdfjs=pdfjsLib;return _pdfjs;}
+window.dvVer=async(id,nome)=>{const p=pasta();aVer=true;  /* «‹» volta à lista da pasta */
+  $('dv-t').textContent=nome;$('dv-voltar').style.visibility='visible';if(tam===0){tam=1;pintarTam();}
+  const c=$('dv-c');c.innerHTML='<div style="padding:14px;font-size:13px;color:#777">A abrir…</div>';
+  try{
+    if(/\.pdf$/i.test(nome)){const r=await graphFetch(`${GRAPH_BASE}/drives/${p.driveId}/items/${id}/content`);if(!r.ok)throw new Error(r.status);
+      const buf=await r.arrayBuffer();const lib=await pdfjs();const doc=await lib.getDocument({data:buf}).promise;c.innerHTML='';
+      const larg=c.clientWidth||360,dpr=Math.min(window.devicePixelRatio||1,2.5);
+      for(let i=1;i<=doc.numPages;i++){const pg=await doc.getPage(i);const v0=pg.getViewport({scale:1});const v=pg.getViewport({scale:larg/v0.width*dpr*1.6});
+        const cv=document.createElement('canvas');cv.width=v.width;cv.height=v.height;c.appendChild(cv);await pg.render({canvasContext:cv.getContext('2d'),viewport:v}).promise;}
+    }else if(/\.(jpe?g|png|gif|webp)$/i.test(nome)){const r=await graphFetch(`${GRAPH_BASE}/drives/${p.driveId}/items/${id}/content`);if(!r.ok)throw new Error(r.status);
+      c.innerHTML=`<img class="dv-im" src="${URL.createObjectURL(await r.blob())}">`;
+    }else{const r=await graphFetch(`${GRAPH_BASE}/drives/${p.driveId}/items/${id}/preview`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      if(!r.ok)throw new Error(r.status);const j=await r.json();c.innerHTML=`<iframe src="${esc(j.getUrl)}"></iframe>`;}
+  }catch(e){c.innerHTML=`<div style="padding:14px;font-size:13px;color:#B91C1C">Não consegui abrir este documento (${esc(e.message)}).</div>`;}};
+function instalar(){const bar=document.querySelector('.topbar-actions');if(!bar||$('dv-btn'))return;
+  const b=document.createElement('button');b.id='dv-btn';b.className='btn';b.type='button';b.textContent='📄 Documentos';b.title='Ver os documentos da pasta ao lado do formulário';
+  b.onclick=()=>dvAbrir();bar.insertBefore(b,bar.firstChild);}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',instalar);else instalar();
 })();
 </script>
 </body>
