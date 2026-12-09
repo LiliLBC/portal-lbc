@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-09.4">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-09.5">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -5378,7 +5378,7 @@ function fxrPrediosDe(e){const vistos=new Set(),out=[];
    exige o código principal. Gravar o Fecho só atualiza registos já transitados. (false = comportamento anterior) */
 const FXR_MANUAL=true;
 function fxrNovoReg(e,i){
-  if(FXR_MANUAL)return{uid:fxrId(),titulo:`Registo ${i+1}`,pedidoId:null,codDPA:'',docs:[],predios:[],atos:[]};
+  if(FXR_MANUAL)return{uid:fxrId(),titulo:`Registo ${i+1}`,pedidoId:null,codDPA:'',docs:[],predios:fxrPrediosDe(e),atos:[]};  /* o prédio vem do bloco 1; atos e sujeitos à mão */
   let atos=[];
   const escs=fxrEscsDe(e);
   escs.forEach(x=>{
@@ -5557,7 +5557,7 @@ function fxrRepreencher(ri){const e=fxrDono(fechoEsc()),r=e.regs[ri];
   if(((r.atos||[]).length||(r.predios||[]).length)&&!confirm('Voltar a preencher este registo com os dados do gerador e do bloco 1? O que escreveu nele perde-se.'))return;
   const n=fxrNovoReg(e,ri);r.atos=n.atos;r.predios=n.predios;FECHO.sujo=true;fechoRender();
   if(!n.atos.length&&!n.predios.length)showToast('Não há dados do gerador nem prédios no bloco 1 para esta escritura — preencha à mão.','error');}
-function fxrNovoRegisto(){const e=fxrDono(fechoEsc());const regs=fxrRegs(e);regs.push({uid:fxrId(),titulo:`Registo ${regs.length+1}`,pedidoId:null,codDPA:'',docs:[],predios:FXR_MANUAL?[]:fxrPrediosDe(e),atos:[]});FECHO.sujo=true;fechoRender();}
+function fxrNovoRegisto(){const e=fxrDono(fechoEsc());const regs=fxrRegs(e);regs.push({uid:fxrId(),titulo:`Registo ${regs.length+1}`,pedidoId:null,codDPA:'',docs:[],predios:fxrPrediosDe(e),atos:[]});FECHO.sujo=true;fechoRender();}
 function fxrApagarRegisto(ri){const e=fxrDono(fechoEsc()),r=e.regs[ri];
   if(r.pedidoId){if(r.estado==='Submetido'){showToast('Já foi submetido — não se apaga.','error');return;}
     if(!confirm(`Apagar «${r.titulo}» (também do Portal Registos)?`))return;
