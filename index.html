@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-09.7">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-10.2">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1505,7 +1505,8 @@ tbody tr:hover td{background:#FAFAF8}
             <button class="filter-chip" id="proc-tab-novo" onclick="procSetTab('novo',this)">+ Nova pasta cliente</button>
             <button class="filter-chip" id="proc-tab-subpasta" onclick="procSetTab('subpasta',this)">+ Novo processo</button>
           </div>
-          <button class="btn btn-sm" onclick="carregarProcessos()">↺ Atualizar</button>
+          <div style="display:flex;gap:.4rem"><button class="btn btn-sm" onclick="procArqProcurar()" title="Encontrar o processo pelo n.º de arquivo">🔢 N.º de arquivo</button>
+          <button class="btn btn-sm" onclick="carregarProcessos()">↺ Atualizar</button></div>
         </div>
 
         <!-- LISTA DE PASTAS -->
@@ -5263,23 +5264,35 @@ function fechoContactosHTML(e){
    A lista fica nas Etiquetas (LBC › imobiliarias); só se grava ao carregar em 💾. */
 let _imobLista=null;
 async function imobLista(){if(_imobLista)return _imobLista;try{const v=await etqDadoLer('LBC','imobiliarias','lista');_imobLista=Array.isArray(v)?v:[];}catch(_){_imobLista=[];}return _imobLista;}
-function fechoImobHTML(x){x=x||{};const L=_imobLista||[];if(!_imobLista)imobLista().then(()=>{const d=document.getElementById('imob-dl');if(d)d.innerHTML=imobOpts();});
+/* (10/12/2026) Lista para escolher: as gravadas com 💾 + todas as imobiliárias que já constam dos contactos
+   no Registo de escrituras (vão-se juntando sozinhas). Escolhe-se num menu — não é preciso escrever. */
+function imobTodas(){const m=new Map();const add=(nome,email)=>{email=String(email||'').trim().toLowerCase();if(!/@/.test(email))return;
+    const n=String(nome||'').trim();if(!m.has(email)||(n&&!m.get(email).nome))m.set(email,{nome:n,email});};
+  (_imobLista||[]).forEach(x=>add(x.nome,x.email));
+  try{(todosRegistosReg||[]).forEach(it=>{const raw=it[F.contactos];if(!raw)return;let c;try{c=typeof raw==='string'?JSON.parse(raw):raw;}catch(_){return;}
+    (c.emails||[]).forEach(x=>{if(/imobili/i.test(x.tipo||''))add(x.nome,x.valor);});});}catch(_){}
+  return[...m.values()].map(x=>({nome:x.nome||x.email.split('@')[1],email:x.email})).sort((a,b)=>a.nome.localeCompare(b.nome,'pt'));}
+function fechoImobHTML(x){x=x||{};if(!_imobLista)imobLista().then(()=>{const s=document.getElementById('imob-sel');if(s)s.innerHTML=imobOpts(x.valor);});
   return `<div style="font-size:10.5px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin:.15rem 0 .25rem">Imobiliária</div>
-    <datalist id="imob-dl">${imobOpts()}</datalist>
+    <select class="form-select" id="imob-sel" style="font-size:12px;padding:5px 8px;width:100%;margin-bottom:.3rem" onchange="imobEscolherEmail(this.value)">${imobOpts(x.valor)}</select>
     <div style="display:grid;grid-template-columns:1fr 1fr 34px;gap:.4rem;margin-bottom:.3rem">
-      <input class="form-input" id="imob-nome" list="imob-dl" style="font-size:12px;padding:5px 8px" placeholder="Nome (procurar)" value="${dpzEsc(x.nome||'')}" oninput="imobEscolher(this.value)">
+      <input class="form-input" id="imob-nome" style="font-size:12px;padding:5px 8px" placeholder="Nome (nova)" value="${dpzEsc(x.nome||'')}" oninput="imobEscolher(this.value)">
       <input class="form-input" id="imob-email" type="email" style="font-size:12px;padding:5px 8px" placeholder="E-mail" value="${dpzEsc(x.valor||'')}" oninput="fechoContacto('emails',3,'valor',this.value);fechoContacto('emails',3,'tipo','Imobiliária')">
       <button class="btn btn-sm" title="Gravar na lista de imobiliárias" onclick="imobGravar()">💾</button></div>`;}
-function imobOpts(){return(_imobLista||[]).map(i=>`<option value="${dpzEsc(i.nome)}">${dpzEsc(i.email)}</option>`).join('');}
+function imobOpts(sel){const L=imobTodas();sel=String(sel||'').trim().toLowerCase();
+  return`<option value="">${L.length?`Escolher da lista (${L.length})…`:'Ainda sem imobiliárias na lista'}</option>`+L.map(i=>`<option value="${dpzEsc(i.email)}"${i.email===sel?' selected':''}>${dpzEsc(i.nome)} — ${dpzEsc(i.email)}</option>`).join('');}
+window.imobEscolherEmail=v=>{if(!v)return;const i=imobTodas().find(x=>x.email===v);if(!i)return;
+  document.getElementById('imob-nome').value=i.nome;document.getElementById('imob-email').value=i.email;
+  fechoContacto('emails',3,'nome',i.nome);fechoContacto('emails',3,'valor',i.email);fechoContacto('emails',3,'tipo','Imobiliária');};
 window.imobEscolher=v=>{fechoContacto('emails',3,'nome',v);fechoContacto('emails',3,'tipo','Imobiliária');
-  const i=(_imobLista||[]).find(x=>x.nome.trim().toLowerCase()===String(v).trim().toLowerCase());
-  if(i){const em=document.getElementById('imob-email');em.value=i.email;fechoContacto('emails',3,'valor',i.email);}};
+  const i=imobTodas().find(x=>x.nome.trim().toLowerCase()===String(v).trim().toLowerCase());
+  if(i){document.getElementById('imob-email').value=i.email;fechoContacto('emails',3,'valor',i.email);const s=document.getElementById('imob-sel');if(s)s.value=i.email;}};
 window.imobGravar=async()=>{const nome=document.getElementById('imob-nome').value.trim(),email=document.getElementById('imob-email').value.trim();
   if(!nome||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){showToast('Escreva o nome e um e-mail válido.','error');return;}
   try{_imobLista=null;const L=[...await imobLista()];const k=L.findIndex(x=>x.nome.trim().toLowerCase()===nome.toLowerCase());
     if(k>=0)L[k]={nome,email};else L.push({nome,email});L.sort((a,b)=>a.nome.localeCompare(b.nome,'pt'));
     await etqDadoGravar('LBC','imobiliarias','Imobiliárias (contactos)','lista',L);_imobLista=L;
-    const d=document.getElementById('imob-dl');if(d)d.innerHTML=imobOpts();
+    const d=document.getElementById('imob-sel');if(d)d.innerHTML=imobOpts(email);
     showToast(k>=0?'Imobiliária atualizada na lista.':'Imobiliária gravada na lista.','success');}
   catch(e){showToast('Não gravei: '+e.message,'error');}};
 function fechoContacto(lista,i,campo,val){
@@ -9562,6 +9575,39 @@ async function apagarPastaCliente(pastaId,nomeAtual){
 }
 
 // ─── EXPANDIR PROCESSOS DE UM CLIENTE ─────────────────────────────────────────
+/* ═══ (10/12/2026) N.º DE ARQUIVO DOS PROCESSOS ═══
+   Cada processo novo recebe um n.º sequencial e automático (0001, 0002…), seja do mesmo cliente ou não, para
+   arquivar o processo físico por número. Os processos antigos recebem o seu com «＃ Dar n.º». Fica nas Etiquetas
+   (PROCESSOS › arquivo = {n, cliente, clienteId}); o maior n.º já dado decide o seguinte. */
+const procArqFmt=n=>String(n).padStart(4,'0');
+function procArqDe(id){try{const v=window.etqDadoSync?etqDadoSync('PROCESSOS',String(id),'arquivo'):null;return v&&v.n?v:null;}catch(_){return null;}}
+function procArqMaior(){try{return Object.values(window._etq.ITENS()).filter(x=>x.lib==='PROCESSOS'&&x.arquivo&&x.arquivo.n).reduce((m,x)=>Math.max(m,parseInt(x.arquivo.n,10)||0),0);}catch(_){return 0;}}
+async function procArqAtribuir(id,nome,clienteId,cliente){
+  await etqDadoLer('PROCESSOS',String(id),'arquivo');   /* lê tudo de novo: o n.º seguinte é o maior + 1 */
+  const ja=procArqDe(id);if(ja)return ja.n;
+  const n=procArqFmt(procArqMaior()+1);
+  await etqDadoGravar('PROCESSOS',String(id),nome,'arquivo',{n,cliente:cliente||'',clienteId:clienteId||'',em:new Date().toISOString()});
+  /* confirmação: se outra pessoa deu o mesmo n.º ao mesmo tempo, este passa para o seguinte */
+  await etqDadoLer('PROCESSOS',String(id),'arquivo');
+  const dup=Object.values(window._etq.ITENS()).some(x=>x.lib==='PROCESSOS'&&String(x.itemId)!==String(id)&&x.arquivo&&x.arquivo.n===n);
+  if(dup){const n2=procArqFmt(procArqMaior()+1);await etqDadoGravar('PROCESSOS',String(id),nome,'arquivo',{n:n2,cliente:cliente||'',clienteId:clienteId||'',em:new Date().toISOString()});return n2;}
+  return n;}
+function procArqHTML(s,pastaId,nomeCliente){const a=procArqDe(s.id);
+  return a?`<span title="N.º de arquivo do processo" style="font-family:'DM Mono',monospace;font-size:10.5px;font-weight:600;background:#EEF2FF;color:#3730A3;border-radius:5px;padding:2px 6px;white-space:nowrap">Arq. ${escHtml(a.n)}</span>`
+    :`<button class="btn btn-sm" style="padding:2px 6px;font-size:10px" title="Dar n.º de arquivo a este processo" onclick="procArqDar(this,'${s.id}',decodeURIComponent('${encodeURIComponent(s.name||'')}'),'${pastaId}',decodeURIComponent('${encodeURIComponent(nomeCliente||'')}'))">＃ Dar n.º</button>`;}
+window.procArqDar=async(btn,id,nome,clienteId,cliente)=>{btn.disabled=true;
+  try{const n=await procArqAtribuir(id,nome,clienteId,cliente);btn.outerHTML=procArqHTML({id,name:nome},clienteId,cliente);showToast(`N.º de arquivo ${n}.`,'success');}
+  catch(e){btn.disabled=false;showToast('Não atribuí o n.º: '+e.message,'error');}};
+window.procArqProcurar=async()=>{const q=(await promptCustom('N.º de arquivo do processo','')||'').trim();if(!q)return;
+  const n=procArqFmt(parseInt(q.replace(/\D/g,''),10)||0);await etqDadoLer('PROCESSOS','0','arquivo');
+  const it=Object.values(window._etq.ITENS()).find(x=>x.lib==='PROCESSOS'&&x.arquivo&&x.arquivo.n===n);
+  if(!it){showToast(`Não há processo com o n.º de arquivo ${n}.`,'error');return;}
+  const a=it.arquivo;procSetTab('pastas',document.getElementById('proc-tab-pastas'));
+  if(!todasPastasClientes.length)await carregarProcessos();
+  const cli=todasPastasClientes.find(x=>x.id===a.clienteId)||todasPastasClientes.find(x=>x.nome===a.cliente);
+  if(!cli){showToast(`Arq. ${n}: ${it.nome} — não encontrei a pasta do cliente.`,'');return;}
+  renderProcessos([cli]);await toggleProcessosCliente(cli.id,cli.nome);
+  showToast(`Arq. ${n}: ${it.nome} (${cli.nome})`,'success');};
 async function toggleProcessosCliente(pastaId,nomeCliente){
   const wrap=document.getElementById(`pc-procs-${pastaId}`);
   if(!wrap)return;
@@ -9579,6 +9625,7 @@ async function toggleProcessosCliente(pastaId,nomeCliente){
     if(!r.ok)throw new Error(`Erro ${r.status}`);
     const data=await r.json();
     const procs=(data.value||[]).filter(i=>i.folder).sort((a,b)=>(b.name||'').localeCompare(a.name||''));
+    try{if(window.etqDadoLer)await etqDadoLer('PROCESSOS','0','arquivo');}catch(_){}
     if(!procs.length){
       wrap.innerHTML='<div style="font-size:11px;color:var(--text-faint);padding:.4rem">Esta pasta ainda não tem processos. Clica em "+ Processo" para criar o primeiro.</div>';
       return;
@@ -9588,6 +9635,7 @@ async function toggleProcessosCliente(pastaId,nomeCliente){
         const safeNomeProc=escHtml(s.name||'').replace(/'/g,'&#39;');
         return `<div style="display:flex;align-items:center;gap:.4rem;padding:.4rem .55rem;margin-bottom:.3rem;background:var(--surface);border-radius:6px;border:1px solid var(--border)">
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="var(--accent-dark)" stroke-width="1.5"><path d="M1 4a1 1 0 011-1h4l2 2h6a1 1 0 011 1v7a1 1 0 01-1 1H2a1 1 0 01-1-1V4z"/></svg>
+          ${procArqHTML(s,pastaId,nomeCliente)}
           <a href="${escHtml(embedSP(s.webUrl)||'#')}" target="_blank" style="flex:1;font-size:11px;font-family:'DM Mono',monospace;color:inherit;text-decoration:none">${escHtml(s.name)} <span data-etq="PROCESSOS|${s.id}"></span></a>
           <button class="btn btn-sm visto-velha" data-visto-btn="PROCESSOS|${s.id}" data-mod="${escHtml(s.lastModifiedDateTime||'')}" onclick="vistoAlternar('PROCESSOS','${s.id}',decodeURIComponent('${encodeURIComponent(s.name||'')}'))" title="Visto da Liliana" style="padding:2px 6px;font-size:10px">✓</button>
           <button class="btn btn-sm" data-lig-btn="PROCESSOS|${s.id}" onclick="ligAbrir('PROCESSOS','${s.id}',decodeURIComponent('${encodeURIComponent(s.name||'')}'),decodeURIComponent('${encodeURIComponent(s.webUrl||'')}'))" title="Pastas ligadas" style="padding:2px 6px;font-size:10px">🔗</button>
@@ -9778,11 +9826,12 @@ async function criarSubpastaProcesso(){
   const nomePasta=sanitizarNomePasta(nomeOriginal);
   if(!nomePasta){showToast('Nome inválido. Usa caracteres normais.','error');return;}
   try{
-    await graphPost(`${GRAPH_BASE}/drives/${bibliotecaProcessosId}/items/${pastaClienteSeleccionada.id}/children`,{name:nomePasta,folder:{},'@microsoft.graph.conflictBehavior':'fail'});
+    const novo=await graphPost(`${GRAPH_BASE}/drives/${bibliotecaProcessosId}/items/${pastaClienteSeleccionada.id}/children`,{name:nomePasta,folder:{},'@microsoft.graph.conflictBehavior':'fail'});
+    let arq='';try{if(novo&&novo.id)arq=await procArqAtribuir(novo.id,nomePasta,pastaClienteSeleccionada.id,pastaClienteSeleccionada.nome||pastaClienteSeleccionada.name||'');}catch(e){console.warn('[Arquivo]',e);}
     const renomeado=nomePasta!==nomeOriginal;
-    showToast(renomeado
+    showToast((renomeado
       ?`Processo "${nomePasta}" criado (caracteres / \\ : * ? " < > | foram substituídos por -)`
-      :`Processo "${nomePasta}" criado!`,'success');
+      :`Processo "${nomePasta}" criado!`)+(arq?` · N.º de arquivo ${arq}`:''),'success');
     document.getElementById('proc-sub-tipo').value='';
     document.getElementById('proc-sub-desc').value='';
     document.getElementById('proc-sub-preview').textContent='';
