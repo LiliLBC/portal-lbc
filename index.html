@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-09.7">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-10.1">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -5263,23 +5263,33 @@ function fechoContactosHTML(e){
    A lista fica nas Etiquetas (LBC › imobiliarias); só se grava ao carregar em 💾. */
 let _imobLista=null;
 async function imobLista(){if(_imobLista)return _imobLista;try{const v=await etqDadoLer('LBC','imobiliarias','lista');_imobLista=Array.isArray(v)?v:[];}catch(_){_imobLista=[];}return _imobLista;}
-function fechoImobHTML(x){x=x||{};const L=_imobLista||[];if(!_imobLista)imobLista().then(()=>{const d=document.getElementById('imob-dl');if(d)d.innerHTML=imobOpts();});
+/* (10/12/2026) Lista para escolher: as gravadas com 💾 + todas as imobiliárias que já constam dos contactos
+   no Registo de escrituras (vão-se juntando sozinhas). Escolhe-se num menu — não é preciso escrever. */
+function imobTodas(){const m=new Map();const add=(nome,email)=>{email=String(email||'').trim().toLowerCase();if(!/@/.test(email))return;
+    const n=String(nome||'').trim();if(!m.has(email)||(n&&!m.get(email).nome))m.set(email,{nome:n,email});};
+  (_imobLista||[]).forEach(x=>add(x.nome,x.email));
+  try{(todosRegistosReg||[]).forEach(it=>{const raw=it[F.contactos];if(!raw)return;let c;try{c=typeof raw==='string'?JSON.parse(raw):raw;}catch(_){return;}
+    (c.emails||[]).forEach(x=>{if(/imobili/i.test(x.tipo||''))add(x.nome,x.valor);});});}catch(_){}
+  return[...m.values()].map(x=>({nome:x.nome||x.email.split('@')[1],email:x.email})).sort((a,b)=>a.nome.localeCompare(b.nome,'pt'));}
+function fechoImobHTML(x){x=x||{};if(!_imobLista)imobLista().then(()=>{const s=document.getElementById('imob-sel');if(s)s.innerHTML=imobOpts(x.valor);});
   return `<div style="font-size:10.5px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin:.15rem 0 .25rem">Imobiliária</div>
-    <datalist id="imob-dl">${imobOpts()}</datalist>
+    <select class="form-select" id="imob-sel" style="font-size:12px;padding:5px 8px;width:100%;margin-bottom:.3rem" onchange="imobEscolherEmail(this.value)">${imobOpts(x.valor)}</select>
     <div style="display:grid;grid-template-columns:1fr 1fr 34px;gap:.4rem;margin-bottom:.3rem">
-      <input class="form-input" id="imob-nome" list="imob-dl" style="font-size:12px;padding:5px 8px" placeholder="Nome (procurar)" value="${dpzEsc(x.nome||'')}" oninput="imobEscolher(this.value)">
+      <input class="form-input" id="imob-nome" style="font-size:12px;padding:5px 8px" placeholder="Nome (nova)" value="${dpzEsc(x.nome||'')}" oninput="fechoContacto('emails',3,'nome',this.value);fechoContacto('emails',3,'tipo','Imobiliária')">
       <input class="form-input" id="imob-email" type="email" style="font-size:12px;padding:5px 8px" placeholder="E-mail" value="${dpzEsc(x.valor||'')}" oninput="fechoContacto('emails',3,'valor',this.value);fechoContacto('emails',3,'tipo','Imobiliária')">
       <button class="btn btn-sm" title="Gravar na lista de imobiliárias" onclick="imobGravar()">💾</button></div>`;}
-function imobOpts(){return(_imobLista||[]).map(i=>`<option value="${dpzEsc(i.nome)}">${dpzEsc(i.email)}</option>`).join('');}
-window.imobEscolher=v=>{fechoContacto('emails',3,'nome',v);fechoContacto('emails',3,'tipo','Imobiliária');
-  const i=(_imobLista||[]).find(x=>x.nome.trim().toLowerCase()===String(v).trim().toLowerCase());
-  if(i){const em=document.getElementById('imob-email');em.value=i.email;fechoContacto('emails',3,'valor',i.email);}};
+function imobOpts(sel){const L=imobTodas();sel=String(sel||'').trim().toLowerCase();
+  return`<option value="">${L.length?`Escolher da lista (${L.length})…`:'Ainda sem imobiliárias na lista'}</option>`+L.map(i=>`<option value="${dpzEsc(i.email)}"${i.email===sel?' selected':''}>${dpzEsc(i.nome)} — ${dpzEsc(i.email)}</option>`).join('');}
+window.imobEscolherEmail=v=>{if(!v)return;const i=imobTodas().find(x=>x.email===v);if(!i)return;
+  document.getElementById('imob-nome').value=i.nome;document.getElementById('imob-email').value=i.email;
+  fechoContacto('emails',3,'nome',i.nome);fechoContacto('emails',3,'valor',i.email);fechoContacto('emails',3,'tipo','Imobiliária');};
+window.imobEscolher=v=>{fechoContacto('emails',3,'nome',v);fechoContacto('emails',3,'tipo','Imobiliária');};
 window.imobGravar=async()=>{const nome=document.getElementById('imob-nome').value.trim(),email=document.getElementById('imob-email').value.trim();
   if(!nome||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){showToast('Escreva o nome e um e-mail válido.','error');return;}
   try{_imobLista=null;const L=[...await imobLista()];const k=L.findIndex(x=>x.nome.trim().toLowerCase()===nome.toLowerCase());
     if(k>=0)L[k]={nome,email};else L.push({nome,email});L.sort((a,b)=>a.nome.localeCompare(b.nome,'pt'));
     await etqDadoGravar('LBC','imobiliarias','Imobiliárias (contactos)','lista',L);_imobLista=L;
-    const d=document.getElementById('imob-dl');if(d)d.innerHTML=imobOpts();
+    const d=document.getElementById('imob-sel');if(d)d.innerHTML=imobOpts(email);
     showToast(k>=0?'Imobiliária atualizada na lista.':'Imobiliária gravada na lista.','success');}
   catch(e){showToast('Não gravei: '+e.message,'error');}};
 function fechoContacto(lista,i,campo,val){
