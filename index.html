@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta name="versao" content="Portal LBC · piloto · v2026-12-10.2">
+<meta name="versao" content="Portal LBC · piloto · v2026-12-10.3">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13486,7 +13486,11 @@ let todosClientes=[],cliItemId=null,cliListaId=null;
   /* O registo de cada pasta guarda etiquetas, nota, visto e ligações. Quem grava uma
      parte conserva as outras (extra) e só apaga o registo quando fica vazio. */
   const extra=it=>{const o={...(it||{})};delete o.spId;delete o.nome;return o;};
-  const vazio=d=>!(d.tags&&d.tags.length)&&!d.nota&&!d.visto&&!(d.ligacoes&&d.ligacoes.length)&&!d.avisoVisto&&!d.registo&&!d.ficha&&!(d.contactos&&d.contactos.length)&&!d.bloqueio&&!d.crono&&!d.deposito&&!d.fatura&&!d.forn;
+  /* (10/12/2026) vazio = sem nenhum dado: antes só conhecia uma lista fixa de campos e apagava os outros
+     (n.º de arquivo dos processos, lista de imobiliárias, síntese…). Agora qualquer campo com conteúdo conta. */
+  const META_ETQ=new Set(['lib','itemId','tipo','pasta','tags']);
+  const temConteudo=v=>Array.isArray(v)?v.length>0:(v&&typeof v==='object')?Object.keys(v).length>0:!!v;
+  const vazio=d=>!(d.tags&&d.tags.length)&&!Object.keys(d).some(k=>!META_ETQ.has(k)&&temConteudo(d[k]));
   let LID=null,COLD='Dados',ITENS={},carregado=false,aCarregar=null,selTags=[];
   const chave=(lib,id)=>`${lib}|${id}`;
 
@@ -13510,7 +13514,8 @@ let todosClientes=[],cliItemId=null,cliListaId=null;
           const cs=await graphGet(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${LID}/columns?$select=name,displayName`);
           const c=(cs.value||[]).find(x=>norm(x.name)==='dados'||norm(x.displayName)==='dados');if(c)COLD=c.name;
         }
-        const r=await graphGet(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${LID}/items?$expand=fields&$top=999`);
+        /* (10/12/2026) todas as páginas: com mais de 999 etiquetas as restantes ficavam por ler */
+        const r=await graphGetAll(`${GRAPH_BASE}/sites/${siteIdDados}/lists/${LID}/items?$expand=fields&$top=999`);
         ITENS={};
         (r.value||[]).forEach(i=>{let d={};try{d=JSON.parse(i.fields[COLD]||'{}');}catch(_){}
           if(d.lib&&d.itemId)ITENS[chave(d.lib,d.itemId)]={spId:i.id,nome:i.fields.Title||'',...d,tags:d.tags||[]};});
