@@ -5275,7 +5275,7 @@ function fechoImobHTML(x){x=x||{};if(!_imobLista)imobLista().then(()=>{const s=d
   return `<div style="font-size:10.5px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin:.15rem 0 .25rem">Imobiliária</div>
     <select class="form-select" id="imob-sel" style="font-size:12px;padding:5px 8px;width:100%;margin-bottom:.3rem" onchange="imobEscolherEmail(this.value)">${imobOpts(x.valor)}</select>
     <div style="display:grid;grid-template-columns:1fr 1fr 34px;gap:.4rem;margin-bottom:.3rem">
-      <input class="form-input" id="imob-nome" style="font-size:12px;padding:5px 8px" placeholder="Nome (nova)" value="${dpzEsc(x.nome||'')}" oninput="fechoContacto('emails',3,'nome',this.value);fechoContacto('emails',3,'tipo','Imobiliária')">
+      <input class="form-input" id="imob-nome" style="font-size:12px;padding:5px 8px" placeholder="Nome (nova)" value="${dpzEsc(x.nome||'')}" oninput="imobEscolher(this.value)">
       <input class="form-input" id="imob-email" type="email" style="font-size:12px;padding:5px 8px" placeholder="E-mail" value="${dpzEsc(x.valor||'')}" oninput="fechoContacto('emails',3,'valor',this.value);fechoContacto('emails',3,'tipo','Imobiliária')">
       <button class="btn btn-sm" title="Gravar na lista de imobiliárias" onclick="imobGravar()">💾</button></div>`;}
 function imobOpts(sel){const L=imobTodas();sel=String(sel||'').trim().toLowerCase();
@@ -5283,7 +5283,9 @@ function imobOpts(sel){const L=imobTodas();sel=String(sel||'').trim().toLowerCas
 window.imobEscolherEmail=v=>{if(!v)return;const i=imobTodas().find(x=>x.email===v);if(!i)return;
   document.getElementById('imob-nome').value=i.nome;document.getElementById('imob-email').value=i.email;
   fechoContacto('emails',3,'nome',i.nome);fechoContacto('emails',3,'valor',i.email);fechoContacto('emails',3,'tipo','Imobiliária');};
-window.imobEscolher=v=>{fechoContacto('emails',3,'nome',v);fechoContacto('emails',3,'tipo','Imobiliária');};
+window.imobEscolher=v=>{fechoContacto('emails',3,'nome',v);fechoContacto('emails',3,'tipo','Imobiliária');
+  const i=imobTodas().find(x=>x.nome.trim().toLowerCase()===String(v).trim().toLowerCase());
+  if(i){document.getElementById('imob-email').value=i.email;fechoContacto('emails',3,'valor',i.email);const s=document.getElementById('imob-sel');if(s)s.value=i.email;}};
 window.imobGravar=async()=>{const nome=document.getElementById('imob-nome').value.trim(),email=document.getElementById('imob-email').value.trim();
   if(!nome||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){showToast('Escreva o nome e um e-mail válido.','error');return;}
   try{_imobLista=null;const L=[...await imobLista()];const k=L.findIndex(x=>x.nome.trim().toLowerCase()===nome.toLowerCase());
